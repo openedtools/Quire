@@ -18,6 +18,7 @@ const CHECKS = [
   { name: 'privacy', script: 'privacy.mjs' },
   { name: 'network', script: 'network.mjs' },
   { name: 'versions', script: 'versions.mjs' },
+  { name: 'secrets', script: 'secrets.mjs' },
 ];
 
 let failed = 0;
