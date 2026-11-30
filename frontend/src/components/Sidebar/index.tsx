@@ -1147,7 +1147,7 @@ const Sidebar: React.FC = () => {
           aria-valuemax={SIDEBAR_MAX}
           title="Drag to resize. Double-click to reset."
           tabIndex={0}
-          className="group absolute right-0 top-0 z-50 flex h-full w-3 translate-x-1/2 cursor-col-resize justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+          className="group absolute right-0 top-0 z-50 flex h-full w-6 translate-x-1/2 cursor-col-resize justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
           onPointerDown={(e) => {
             if (e.button !== 0) return;
             e.preventDefault();
