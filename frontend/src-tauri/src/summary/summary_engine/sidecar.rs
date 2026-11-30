@@ -79,6 +79,9 @@ pub struct SidecarManager {
     /// True while the running process is the graphics-card engine
     running_gpu: Arc<AtomicBool>,
 
+    /// Bumped on every start, so the health and idle loops of an earlier process stop
+    loop_generation: Arc<std::sync::atomic::AtomicU64>,
+
     /// Current model path (if loaded)
     current_model_path: Arc<RwLock<Option<PathBuf>>>,
 
@@ -134,6 +137,7 @@ impl SidecarManager {
             gpu_helper_path: find_gpu_helper(&helper_binary_path),
             helper_binary_path,
             running_gpu: Arc::new(AtomicBool::new(false)),
+            loop_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             current_model_path: Arc::new(RwLock::new(None)),
             idle_timeout_secs,
         })
@@ -413,7 +417,8 @@ impl SidecarManager {
 
         log::info!("Sidecar spawned successfully");
 
-        // Start background tasks
+        // Start background tasks; loops from an earlier process see the new generation and stop
+        self.loop_generation.fetch_add(1, Ordering::SeqCst);
         self.start_health_check_loop();
         self.start_idle_check_loop();
 
@@ -449,16 +454,7 @@ impl SidecarManager {
                 self.update_activity().await;
                 Ok(response)
             }
-            Ok(Err(e)) => {
-                if self.running_gpu.load(Ordering::SeqCst) {
-                    // The graphics-card engine stopped mid-request: the next try uses the processor
-                    log::warn!("The graphics-card summary engine stopped; switching to the processor");
-                    GPU_FAILED.store(true, Ordering::SeqCst);
-                    let _ = self.shutdown().await;
-                    return Err(anyhow!("The graphics-card engine stopped. Try again: the summary will use the processor."));
-                }
-                Err(e)
-            }
+            Ok(Err(e)) => Err(e),
             Err(_) => {
                 // Timeout reached - shutdown sidecar to stop generation
                 log::error!("Request timeout after {:?}, shutting down sidecar", timeout);
@@ -617,6 +613,19 @@ impl SidecarManager {
         Ok(())
     }
 
+    /// True while the running process is the graphics-card engine (plan Q4)
+    pub fn running_gpu(&self) -> bool {
+        self.running_gpu.load(Ordering::SeqCst)
+    }
+
+    /// A request on the graphics-card engine failed: use the processor engine from now on this
+    /// session, and stop the current process so the next start picks it.
+    pub async fn give_up_gpu(&self) {
+        log::warn!("The graphics-card summary engine failed a request; using the processor from now on");
+        GPU_FAILED.store(true, Ordering::SeqCst);
+        let _ = self.shutdown().await;
+    }
+
     /// Check if sidecar is healthy
     pub fn is_healthy(&self) -> bool {
         self.is_healthy.load(Ordering::SeqCst)
@@ -647,10 +656,12 @@ impl SidecarManager {
             helper_binary_path: self.helper_binary_path.clone(),
             gpu_helper_path: self.gpu_helper_path.clone(),
             running_gpu: self.running_gpu.clone(),
+            loop_generation: self.loop_generation.clone(),
             current_model_path: self.current_model_path.clone(),
             idle_timeout_secs: self.idle_timeout_secs,
         };
 
+        let generation = self.loop_generation.load(Ordering::SeqCst);
         tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_secs(30));
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -658,8 +669,8 @@ impl SidecarManager {
             loop {
                 interval.tick().await;
 
-                if manager.should_shutdown.load(Ordering::SeqCst) {
-                    log::debug!("Health check loop: shutdown flag set, exiting");
+                if manager.should_shutdown.load(Ordering::SeqCst) || manager.loop_generation.load(Ordering::SeqCst) != generation {
+                    log::debug!("Health check loop: shutdown or a newer process, exiting");
                     break;
                 }
 
@@ -697,10 +708,12 @@ impl SidecarManager {
             helper_binary_path: self.helper_binary_path.clone(),
             gpu_helper_path: self.gpu_helper_path.clone(),
             running_gpu: self.running_gpu.clone(),
+            loop_generation: self.loop_generation.clone(),
             current_model_path: self.current_model_path.clone(),
             idle_timeout_secs: self.idle_timeout_secs,
         };
 
+        let generation = self.loop_generation.load(Ordering::SeqCst);
         tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_secs(60));
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -708,8 +721,8 @@ impl SidecarManager {
             loop {
                 interval.tick().await;
 
-                if manager.should_shutdown.load(Ordering::SeqCst) {
-                    log::debug!("Idle check loop: shutdown flag set, exiting");
+                if manager.should_shutdown.load(Ordering::SeqCst) || manager.loop_generation.load(Ordering::SeqCst) != generation {
+                    log::debug!("Idle check loop: shutdown or a newer process, exiting");
                     break;
                 }
 

@@ -149,11 +149,13 @@ fn detect_vram_gb() -> f32 {
 
     #[cfg(feature = "vulkan")]
     {
-        // Vulkan (Windows graphics cards, plan Q4): the largest free memory of any Vulkan device.
-        // No device means no offload, so the model runs on the processor as before.
+        // Vulkan (Windows graphics cards, plan Q4): the largest free memory of any separate
+        // graphics card. Integrated graphics share the system memory and are often slower than
+        // the processor here, so they are left out; no card means the processor, as before.
         let free = llama_cpp_2::list_llama_ggml_backend_devices()
             .into_iter()
             .filter(|d| d.backend.eq_ignore_ascii_case("vulkan"))
+            .filter(|d| matches!(d.device_type, llama_cpp_2::LlamaBackendDeviceType::Gpu))
             .map(|d| d.memory_free)
             .max();
         match free {
@@ -249,6 +251,14 @@ fn calculate_gpu_layers(
     if safe_vram <= 0.0 {
         eprintln!("⚠️ No safe VRAM available, using CPU only");
         return 0;
+    }
+
+    // The whole model and its cache fit: offload every layer, whatever the real count is (the
+    // estimate below can be lower than a model's real layer count, which would leave some on the
+    // processor). llama.cpp caps the number at the model's layers.
+    if file_size_gb + total_kv_gb <= safe_vram {
+        eprintln!("✅ Full offload: the model and cache fit in graphics memory");
+        return 999;
     }
 
     // Calculate cost per layer

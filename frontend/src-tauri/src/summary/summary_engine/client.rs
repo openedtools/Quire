@@ -173,7 +173,10 @@ pub async fn generate_with_builtin(
     }
 }
 
-/// The exchange with the sidecar for one request. Runs inside the queue, alone.
+/// The exchange with the sidecar for one request. Runs inside the queue, alone. When the
+/// graphics-card engine (plan Q4) fails the request in any way (it stops, times out, or cannot
+/// load the model), the request runs once more on the processor engine, which is then used for
+/// the rest of the session.
 async fn run_builtin_request(
     app_data_dir: &PathBuf,
     model_path: PathBuf,
@@ -191,9 +194,51 @@ async fn run_builtin_request(
         }
         global_manager.clone().unwrap()
     };
+    let first = run_builtin_request_once(&manager, model_path.clone(), formatted_prompt.clone(), model_def.clone(), cancellation_token).await;
+    match first {
+        Ok(text) => Ok(text),
+        Err((e, used_gpu)) => {
+            let cancelled = cancellation_token.is_some_and(|t| t.is_cancelled());
+            if !should_retry_on_processor(used_gpu, cancelled) {
+                return Err(e);
+            }
+            manager.give_up_gpu().await;
+            run_builtin_request_once(&manager, model_path, formatted_prompt, model_def, cancellation_token)
+                .await
+                .map_err(|(e, _)| e)
+        }
+    }
+}
 
-    // Ensure sidecar is running with this model
-    manager.ensure_running(model_path.clone()).await?;
+/// A failed request is tried again on the processor only when the graphics-card engine ran it
+/// and the person did not cancel it.
+pub(crate) fn should_retry_on_processor(used_gpu: bool, cancelled: bool) -> bool {
+    used_gpu && !cancelled
+}
+
+async fn run_builtin_request_once(
+    manager: &Arc<SidecarManager>,
+    model_path: PathBuf,
+    formatted_prompt: String,
+    model_def: models::ModelDef,
+    cancellation_token: Option<&CancellationToken>,
+) -> std::result::Result<String, (anyhow::Error, bool)> {
+    if let Err(e) = manager.ensure_running(model_path.clone()).await {
+        return Err((e, false));
+    }
+    let used_gpu = manager.running_gpu();
+    run_on_sidecar(manager, model_path, formatted_prompt, model_def, cancellation_token)
+        .await
+        .map_err(|e| (e, used_gpu))
+}
+
+async fn run_on_sidecar(
+    manager: &Arc<SidecarManager>,
+    model_path: PathBuf,
+    formatted_prompt: String,
+    model_def: models::ModelDef,
+    cancellation_token: Option<&CancellationToken>,
+) -> Result<String> {
 
     // Check cancellation after sidecar startup
     if let Some(token) = cancellation_token {
@@ -380,5 +425,17 @@ mod tests {
             }
             _ => panic!("Wrong response type"),
         }
+    }
+}
+
+#[cfg(test)]
+mod gpu_retry_tests {
+    use super::should_retry_on_processor;
+
+    #[test]
+    fn only_a_graphics_card_failure_the_person_did_not_cancel_is_retried() {
+        assert!(should_retry_on_processor(true, false));
+        assert!(!should_retry_on_processor(true, true));
+        assert!(!should_retry_on_processor(false, false));
     }
 }
