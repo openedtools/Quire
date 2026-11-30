@@ -102,11 +102,6 @@ pub fn take() -> Option<PreviewRequest> {
 }
 
 /// Still the same open line?
-/// The open line's generation now (Soniox emits its own previews, plan Q3).
-pub fn current_generation() -> u64 {
-    GENERATION.load(Ordering::SeqCst)
-}
-
 pub fn is_current(generation: u64) -> bool {
     GENERATION.load(Ordering::SeqCst) == generation
 }

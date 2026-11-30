@@ -154,7 +154,7 @@ test('with cloud services on, a Soniox key is saved, Soniox is chosen, and the p
   await open(page, '/settings', { allowed: true, notice: null });
   await (await transcriptionOptions(page)).click();
   const panel = page.getByTestId('soniox-settings');
-  await expect(panel).toContainText('Silence is not sent');
+  await expect(panel).toContainText('silence is not sent, but Soniox may count the whole time the connection is open');
   const use = panel.getByRole('button', { name: 'Use Soniox for new recordings' });
   await expect(use).toBeDisabled();
 

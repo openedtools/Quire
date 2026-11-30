@@ -84,8 +84,8 @@ export function SonioxSettings({
       <div className="space-y-1 text-sm text-ink">
         <p>
           Soniox sends the recording&apos;s speech to Soniox while you talk, so words and speakers appear as people
-          speak. About $0.12 an hour of speech. Silence is not sent. Soniox says live audio is not used to train its
-          models.
+          speak. Budget about $0.12 for each hour of meeting: silence is not sent, but Soniox may count the whole
+          time the connection is open. Soniox says live audio is not used to train its models.
         </p>
         <p className="text-ink-muted">
           The audio is still recorded on this computer. If Soniox cannot be reached, the meeting is transcribed here
@@ -124,7 +124,7 @@ export function SonioxSettings({
 
       <div className="flex items-center gap-3">
         <Button type="button" onClick={use} disabled={!cloudAllowed || !hasKey || busy || active}>
-          {active ? 'Soniox is in use' : 'Use Soniox for new recordings'}
+          {active ? (cloudAllowed ? 'Soniox is in use' : 'Soniox is chosen; recordings use Parakeet until cloud services are on') : 'Use Soniox for new recordings'}
         </Button>
         <button
           type="button"

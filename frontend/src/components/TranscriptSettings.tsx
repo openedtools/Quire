@@ -99,7 +99,7 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                                 <SelectContent>
                                     <SelectItem value="parakeet">⚡ Parakeet (Recommended - Real-time / Accurate)</SelectItem>
                                     <SelectItem value="localWhisper">🏠 Local Whisper (High Accuracy)</SelectItem>
-                                    <SelectItem value="soniox">Soniox: sends audio to Soniox (live, about $0.12 an hour)</SelectItem>
+                                    <SelectItem value="soniox">Soniox: sends audio to Soniox (live, about $0.12 an hour of meeting)</SelectItem>
                                 </SelectContent>
                             </Select>
 

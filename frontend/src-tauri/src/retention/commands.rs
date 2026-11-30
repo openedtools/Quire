@@ -70,7 +70,7 @@ pub async fn finalize_meeting<R: Runtime>(app: &AppHandle<R>, pool: &SqlitePool,
 /// Applies the speaker numbers Soniox gave the lines of the recording just saved, through the
 /// same path as speaker detection. False when there are none or they do not fit this meeting.
 async fn apply_soniox_speakers(pool: &SqlitePool, meeting_id: &str) -> bool {
-    let labels = crate::audio::transcription::soniox::take_labels();
+    let labels = crate::audio::transcription::soniox::labels();
     if labels.is_empty() {
         return false;
     }
@@ -95,6 +95,7 @@ async fn apply_soniox_speakers(pool: &SqlitePool, meeting_id: &str) -> bool {
     match crate::database::repositories::people::PeopleRepository::apply_detected_speakers(pool, meeting_id, &assignments, &vec![None; speakers]).await {
         Ok(_) => {
             info!("Applied {} Soniox speakers to {}", speakers, meeting_id);
+            crate::audio::transcription::soniox::clear_labels();
             true
         }
         Err(e) => {

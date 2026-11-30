@@ -121,7 +121,13 @@ pub fn close_line(tokens: &[Token]) -> Line {
 /// its preview, when the line starts with exactly those samples. None when it does not, so the
 /// caller resends the whole line instead of guessing.
 pub fn unsent<'a>(sent: &[f32], line: &'a [f32]) -> Option<&'a [f32]> {
-    (line.len() >= sent.len() && line[..sent.len()] == *sent).then(|| &line[sent.len()..])
+    if line.len() >= sent.len() {
+        (line[..sent.len()] == *sent).then(|| &line[sent.len()..])
+    } else {
+        // The preview ran past the line's end (the voice detector keeps the open line a little
+        // longer than the line it closes): everything is already sent
+        (sent[..line.len()] == *line).then(|| &line[line.len()..])
+    }
 }
 
 /// 16 kHz float samples as 16-bit little-endian PCM, what Soniox is told to expect.
@@ -160,23 +166,31 @@ pub fn speaker_index(label: &str) -> Option<usize> {
 
 static LABELS: Mutex<Vec<(f64, String)>> = Mutex::new(Vec::new());
 
-/// Where the open line starts, for the previews Soniox's replies produce
-static OPEN_LINE_START: Mutex<f64> = Mutex::new(0.0);
+/// The open line last streamed (its start and preview generation), for the previews Soniox's
+/// replies produce: a reply carries the line it was streamed for, not the one open when it arrives
+static OPEN_LINE: Mutex<(f64, u64)> = Mutex::new((0.0, 0));
 
-pub fn open_line_start() -> f64 {
-    OPEN_LINE_START.lock().map(|s| *s).unwrap_or(0.0)
+pub fn open_line() -> (f64, u64) {
+    OPEN_LINE.lock().map(|s| *s).unwrap_or((0.0, 0))
 }
 
 pub fn reset_labels() {
     LABELS.lock().map(|mut l| l.clear()).ok();
+    OPEN_LINE.lock().map(|mut s| *s = (0.0, 0)).ok();
 }
 
 pub fn record_label(audio_start_time: f64, speaker: String) {
     LABELS.lock().map(|mut l| l.push((audio_start_time, speaker))).ok();
 }
 
-pub fn take_labels() -> Vec<(f64, String)> {
-    LABELS.lock().map(|mut l| std::mem::take(&mut *l)).unwrap_or_default()
+/// The labels of the last Soniox recording. Kept until they are applied or the next recording
+/// starts, so a meeting that finalizes meanwhile (an import) does not use them up.
+pub fn labels() -> Vec<(f64, String)> {
+    LABELS.lock().map(|l| l.clone()).unwrap_or_default()
+}
+
+pub fn clear_labels() {
+    reset_labels();
 }
 
 /// Matches Soniox's speaker for each line to the saved lines by start time. Returns the
@@ -312,7 +326,7 @@ impl SonioxSession {
     }
 
     fn send_audio(&self, samples: &[f32]) -> Result<(), String> {
-        // Soniox takes up to about 2 MB a message; a minute of audio is under that
+        // Soniox takes up to about 2 MB a message; 30 s of audio is about 1 MB
         for chunk in samples.chunks(16_000 * 30) {
             self.out.send(Message::Binary(pcm16(chunk))).map_err(|_| "The connection to Soniox closed".to_string())?;
         }
@@ -411,7 +425,8 @@ fn describe_connect_error(e: &tokio_tungstenite::tungstenite::Error) -> String {
 pub type LocalFallback = Arc<dyn Fn(Vec<f32>) -> futures_util::future::BoxFuture<'static, Result<String, String>> + Send + Sync>;
 
 pub struct SonioxProvider {
-    session: Option<Arc<SonioxSession>>,
+    /// Dropped on giving up, which closes the stream (no keepalives, no further billing)
+    session: Mutex<Option<Arc<SonioxSession>>>,
     gave_up: Mutex<Option<String>>,
     notice: Mutex<Option<String>>,
     local: LocalFallback,
@@ -419,22 +434,31 @@ pub struct SonioxProvider {
 
 impl SonioxProvider {
     pub fn new(session: Arc<SonioxSession>, local: LocalFallback) -> Self {
-        Self { session: Some(session), gave_up: Mutex::new(None), notice: Mutex::new(None), local }
+        Self { session: Mutex::new(Some(session)), gave_up: Mutex::new(None), notice: Mutex::new(None), local }
     }
 
     /// Soniox could not be reached at the start: the whole recording is local, said once.
     pub fn local_only(why: String, local: LocalFallback) -> Self {
         let notice = format!("{why}. This recording is transcribed on this computer instead.");
-        Self { session: None, gave_up: Mutex::new(Some(why)), notice: Mutex::new(Some(notice)), local }
+        Self { session: Mutex::new(None), gave_up: Mutex::new(Some(why)), notice: Mutex::new(Some(notice)), local }
     }
 
-    fn active(&self) -> Option<&Arc<SonioxSession>> {
-        let given_up = self.gave_up.lock().map(|g| g.is_some()).unwrap_or(true);
-        if given_up { None } else { self.session.as_ref() }
+    /// The open session, unless Soniox was given up or the cloud switch was turned off since
+    /// the recording started (then the stream closes at once).
+    fn active(&self) -> Option<Arc<SonioxSession>> {
+        if !crate::cloud::cloud_allowed() {
+            self.give_up("Sending data to cloud services was turned off".to_string());
+            return None;
+        }
+        self.session.lock().ok().and_then(|s| s.clone())
     }
 
     fn give_up(&self, why: String) {
-        log::warn!("Soniox: {}; the rest of this recording is transcribed on this computer", why);
+        // Dropping the session ends the stream
+        let closed = self.session.lock().ok().and_then(|mut s| s.take()).is_some();
+        if closed {
+            log::warn!("Soniox: {}; the rest of this recording is transcribed on this computer", why);
+        }
         if let Ok(mut g) = self.gave_up.lock() {
             if g.is_none() {
                 *g = Some(why.clone());
@@ -446,8 +470,8 @@ impl SonioxProvider {
     }
 
     /// Streams the open line for the live preview; quiet when Soniox is not in use.
-    pub fn preview(&self, start_secs: f64, samples: &[f32]) {
-        OPEN_LINE_START.lock().map(|mut s| *s = start_secs).ok();
+    pub fn preview(&self, start_secs: f64, generation: u64, samples: &[f32]) {
+        OPEN_LINE.lock().map(|mut s| *s = (start_secs, generation)).ok();
         if let Some(session) = self.active() {
             if let Err(why) = session.stream_open_line(samples) {
                 self.give_up(why);
@@ -551,7 +575,9 @@ mod tests {
         assert_eq!(unsent(&[0.1, 0.2], &line), Some(&line[2..]));
         assert_eq!(unsent(&[], &line), Some(&line[..]));
         assert_eq!(unsent(&[0.2], &line), None);
-        assert_eq!(unsent(&[0.1, 0.2, 0.3, 0.4, 0.5], &line), None);
+        // A preview that ran past the line's end: nothing more to send
+        assert_eq!(unsent(&[0.1, 0.2, 0.3, 0.4, 0.5], &line), Some(&line[4..]));
+        assert_eq!(unsent(&[0.1, 0.9, 0.3, 0.4, 0.5], &line), None);
     }
 
     #[test]

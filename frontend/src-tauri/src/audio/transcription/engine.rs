@@ -528,11 +528,8 @@ async fn soniox_engine<R: Runtime>(app: &AppHandle<R>) -> Arc<super::soniox::Son
         if !super::preview::enabled() {
             return;
         }
-        let update = super::preview::PreviewUpdate {
-            text,
-            audio_start_time: super::soniox::open_line_start(),
-            generation: super::preview::current_generation(),
-        };
+        let (audio_start_time, generation) = super::soniox::open_line();
+        let update = super::preview::PreviewUpdate { text, audio_start_time, generation };
         let _ = preview_app.emit("transcript-preview", &update);
     });
     let key = crate::secrets::get_async(crate::secrets::account(super::soniox::KEY_SCOPE, super::soniox::KEY_PROVIDER))
@@ -541,6 +538,13 @@ async fn soniox_engine<R: Runtime>(app: &AppHandle<R>) -> Arc<super::soniox::Son
         .flatten()
         .unwrap_or_default();
     let language = crate::get_language_preference_internal();
+    // Without the local model a line Soniox cannot finish would be lost: say so now
+    if loaded_parakeet().await.is_err() {
+        let _ = app.emit(
+            "transcription-warning",
+            "The local speech model is not loaded, so if Soniox stops during this recording the rest will not be transcribed. Download Parakeet under Transcription to have a fallback.",
+        );
+    }
     match SonioxSession::connect(&key, language.as_deref(), on_preview).await {
         Ok(session) => {
             info!("Soniox: connected for live transcription");

@@ -444,7 +444,7 @@ async fn run_preview<R: Runtime>(
     }
     // Soniox streams the open line and shows its own words as they arrive (plan Q3)
     if let TranscriptionEngine::Soniox(soniox) = engine {
-        soniox.preview(request.start_secs, &request.samples);
+        soniox.preview(request.start_secs, request.generation, &request.samples);
         if let Some(notice) = soniox.take_notice() {
             let _ = app.emit("transcription-warning", notice);
         }
