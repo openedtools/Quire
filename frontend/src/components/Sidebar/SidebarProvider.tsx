@@ -8,6 +8,7 @@ import { useRecordingState } from '@/contexts/RecordingStateContext';
 import { toast } from 'sonner';
 import { canStartRecording, clearRecordTarget, createNotesMeeting } from '@/lib/notesFirst';
 import type { Folder, FolderSummary, SummaryProcessResponse } from '@/types';
+import { clampSidebarWidth, parseStoredSidebarWidth, SIDEBAR_DEFAULT, SIDEBAR_WIDTH_KEY, sidebarCssWidth } from '@/lib/sidebarWidth';
 
 
 
@@ -73,6 +74,10 @@ interface SidebarContextType {
   deleteFolder: (folderId: string) => Promise<boolean>;
   /** Pass null to take a meeting out of its folder. */
   moveMeetingToFolder: (meetingId: string, folderId: string | null) => Promise<boolean>;
+  /** The expanded sidebar's width in px (plan PS2) */
+  sidebarWidth: number;
+  /** Set while dragging; `persist` saves it when the drag ends */
+  setSidebarWidth: (px: number, persist?: boolean) => void;
 
 }
 
@@ -89,6 +94,7 @@ export const useSidebar = () => {
 export function SidebarProvider({ children }: { children: React.ReactNode }) {
   const [currentMeeting, setCurrentMeeting] = useState<CurrentMeeting | null>({ id: 'intro-call', title: '+ New Call' });
   const [isCollapsed, setIsCollapsed] = useState(true);
+  const [sidebarWidth, setSidebarWidthState] = useState(SIDEBAR_DEFAULT);
   const [meetings, setMeetings] = useState<CurrentMeeting[]>([]);
   const [folders, setFolders] = useState<FolderSummary[]>([]);
   const [sidebarItems, setSidebarItems] = useState<SidebarItem[]>([]);
@@ -230,6 +236,33 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
   const toggleCollapse = () => {
     setIsCollapsed(!isCollapsed);
   };
+
+  // The width is remembered between launches (PS2)
+  useEffect(() => {
+    try {
+      setSidebarWidthState(parseStoredSidebarWidth(localStorage.getItem(SIDEBAR_WIDTH_KEY)));
+    } catch {
+      // Layout persistence is optional.
+    }
+  }, []);
+
+  const setSidebarWidth = (px: number, persist = false) => {
+    const width = clampSidebarWidth(px, typeof window === 'undefined' ? undefined : window.innerWidth);
+    setSidebarWidthState(width);
+    if (persist) {
+      try {
+        localStorage.setItem(SIDEBAR_WIDTH_KEY, String(width));
+      } catch {
+        // Layout persistence is optional.
+      }
+    }
+  };
+
+  // Everything beside the sidebar lines up with this one variable
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.style.setProperty('--sidebar-width', sidebarCssWidth(isCollapsed, sidebarWidth));
+  }, [isCollapsed, sidebarWidth]);
 
   // Update current meeting when on home page
   useEffect(() => {
@@ -418,6 +451,8 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
       sidebarItems,
       isCollapsed,
       toggleCollapse,
+      sidebarWidth,
+      setSidebarWidth,
       meetings,
       setMeetings,
       isMeetingActive,

@@ -640,6 +640,33 @@ Asked for mid-phase: show text while a person is still speaking and correct it a
 * The microphone hint is wrong when your voice also comes through the speakers into the microphone (no headphones); then it falls back to grouping by voice alone.
 * The copied prompt holds the whole transcript; very long meetings can exceed a chat window. The button says how long the copy is.
 
+## Phase S. Drag meetings into folders, a resizable sidebar
+
+Status: approved by the owner on 2026-11-30 at the plan gate, PS1 and PS2 as recommended. Asked for after using the Phase P build. Desktop only. Branch `enhance/quire-sidebar`. Same rules: tests first, one commit per item, independent review, made-up fixtures only.
+
+### What the research found (shapes the plan)
+* Meetings move between folders only through the "Move to folder" menu on each meeting (`Sidebar/MoveToFolderMenu.tsx`), which calls `moveMeetingToFolder` in `SidebarProvider.tsx`. The move itself, the database write and the vault update already exist; nothing in Rust changes.
+* The sidebar is a fixed 16rem (`w-64`), 4rem when collapsed. The same 16rem is written separately in `MainContent`, the live screen's hills (`app/page.tsx`) and the status overlays (`StatusOverlays.tsx`), so the width has to come from one place.
+
+### Decisions for you at this gate
+* **PS1. Drag and drop.** Recommended: drag a meeting onto a folder to move it there; drop it on the "Meeting notes" heading to take it out of every folder. The folder under the pointer is highlighted, and a closed folder opens after you hold the meeting over it for about half a second. The folder that receives the meeting opens so you can see it land. Dropping on the folder it is already in does nothing. "Move to folder" stays for the keyboard and for anyone who prefers a menu. Not in this phase: moving several meetings at once, and reordering folders.
+* **PS2. Sidebar width.** Recommended: drag the sidebar's right edge anywhere from 12rem to 30rem (about 190 to 480 px); double-click the edge to go back to 16rem; the width is remembered. Collapsing still gives the narrow icon bar, and expanding returns to your width. Everything beside the sidebar follows it.
+
+### Order of work
+* **S1** one shared sidebar width and the draggable edge (PS2); **S2** drag and drop into folders and out of them (PS1); **S3** close-out: verify, independent review, Playwright screenshots, desktop release when you ask.
+
+### Your checklist after Phase S
+* Drag a meeting into a closed folder (it should open), into another folder, and onto "Meetings" to unfile it. Widen and narrow the sidebar, collapse and expand it, restart the app and check the width stayed.
+
+### Risks
+* The native drag preview looks slightly different on Mac and Windows; it is the system's own and is not styled.
+* Very long folder or meeting names still cut off with an ellipsis at narrow widths; widening the sidebar shows more.
+
+### Phase S deviations (2026-11-30)
+* **Pointer events instead of HTML5 drag and drop.** The independent review found that Tauri's native file drop, which audio import relies on, blocks HTML5 drag and drop in the Windows webview, and WebKit's dragleave makes the highlight flicker. Meetings are now dragged with pointer events and the folder under the pointer is found by hit-testing, so it works the same in every webview and leaves file import untouched. Behaviour is as approved, plus Escape cancels a drag and a small preview with the meeting's name follows the pointer.
+* **Review fixes.** Grabbing the sidebar edge no longer makes it jump, a lost pointer still saves the width, the sidebar never takes more than half the window, and the sidebar and everything beside it now change width together without a 300 ms animation on only some of them.
+* **Not verified in the installed app yet.** The UI tests run in Chromium with a mocked core; dragging needs a check in the real app on the Mac and on Windows.
+
 ## Deviations from this plan (recorded as the work proceeds)
 
 | WP | Plan said | What was done | Why |
