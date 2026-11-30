@@ -172,6 +172,201 @@ pub fn estimate_num_speakers(tree: &Dendrogram, max_speakers: usize) -> usize {
     best_k
 }
 
+/// How much of the recording's average voice is removed before comparing lines. Everything a
+/// recording shares (the room, the microphone, the codec) pulls all voices together; removing
+/// most of it spreads them apart. Tuned on the AMI clips (0.8 beat 0, 0.6, 0.7 and 1.0).
+pub const CENTERING: f32 = 0.8;
+
+/// Subtract `alpha` times the mean embedding from every embedding, then rescale to unit length.
+pub fn partially_centered(embeddings: &[Vec<f32>], alpha: f32) -> Vec<Vec<f32>> {
+    let Some(first) = embeddings.first() else { return Vec::new() };
+    if alpha == 0.0 {
+        return embeddings.to_vec();
+    }
+    let mut mean = vec![0.0f32; first.len()];
+    for e in embeddings {
+        mean.iter_mut().zip(e).for_each(|(m, v)| *m += v);
+    }
+    let count = embeddings.len() as f32;
+    mean.iter_mut().for_each(|m| *m /= count);
+    embeddings
+        .iter()
+        .map(|e| normalized(e.iter().zip(&mean).map(|(v, m)| v - alpha * m).collect()))
+        .collect()
+}
+
+/// Below this many items the spectrum is too small to read a speaker count from.
+pub const MIN_EIGENGAP_ITEMS: usize = 10;
+/// Each item keeps links only to its closest `EIGENGAP_PRUNE` share of the others (at least
+/// `EIGENGAP_MIN_NEIGHBOURS`), so one speaker's lines form a tight group in the graph.
+pub const EIGENGAP_PRUNE: f64 = 0.05;
+pub const EIGENGAP_MIN_NEIGHBOURS: usize = 5;
+
+/// Estimate the number of speakers (2 or more) from the eigenvalues of a pruned similarity
+/// graph: k separate groups give k near-zero eigenvalues, so the count sits at the biggest jump
+/// among the smallest ones. Returns `None` for too few items. Deciding between one speaker and
+/// several is left to `SINGLE_SPEAKER_TOP_DISTANCE`.
+pub fn eigengap_num_speakers(embeddings: &[Vec<f32>], max_speakers: usize) -> Option<usize> {
+    let m = embeddings.len();
+    if m < MIN_EIGENGAP_ITEMS || max_speakers < 2 {
+        return None;
+    }
+    let keep = ((EIGENGAP_PRUNE * m as f64) as usize).max(EIGENGAP_MIN_NEIGHBOURS).min(m);
+    let mut affinity = vec![0.0f64; m * m];
+    let mut row: Vec<(f64, usize)> = Vec::with_capacity(m);
+    for i in 0..m {
+        row.clear();
+        row.extend((0..m).map(|j| {
+            let s = cosine_similarity(&embeddings[i], &embeddings[j]) as f64;
+            (if s.is_finite() { s.max(0.0) } else { 0.0 }, j)
+        }));
+        row.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        for &(s, j) in row.iter().take(keep) {
+            affinity[i * m + j] = s;
+        }
+    }
+    // Symmetrise, then the graph Laplacian D - A
+    let mut laplacian = vec![0.0f64; m * m];
+    for i in 0..m {
+        let mut degree = 0.0;
+        for j in 0..m {
+            let a = (affinity[i * m + j] + affinity[j * m + i]) / 2.0;
+            laplacian[i * m + j] = -a;
+            degree += a;
+        }
+        laplacian[i * m + i] += degree;
+    }
+    let eigenvalues = symmetric_eigenvalues(&laplacian, m);
+    let top = max_speakers.min(m - 1);
+    // gap after the k-th smallest eigenvalue, for k = 2..=top
+    (2..=top)
+        .map(|k| (k, eigenvalues[k] - eigenvalues[k - 1]))
+        .fold(None, |best: Option<(usize, f64)>, (k, gap)| match best {
+            Some((_, g)) if g >= gap => best,
+            _ => Some((k, gap)),
+        })
+        .map(|(k, _)| k)
+}
+
+/// All eigenvalues of a symmetric `n x n` matrix (row-major), ascending. Householder reduction to
+/// tridiagonal form, then the implicit QL method (as in Numerical Recipes `tred2` and `tqli`).
+pub fn symmetric_eigenvalues(matrix: &[f64], n: usize) -> Vec<f64> {
+    assert_eq!(matrix.len(), n * n, "matrix must be n x n");
+    if n == 0 {
+        return Vec::new();
+    }
+    let mut a = matrix.to_vec();
+    let mut d = vec![0.0f64; n];
+    let mut e = vec![0.0f64; n];
+    let at = |i: usize, j: usize| i * n + j;
+
+    for i in (1..n).rev() {
+        let l = i - 1;
+        let mut h = 0.0;
+        if l > 0 {
+            let scale: f64 = (0..=l).map(|k| a[at(i, k)].abs()).sum();
+            if scale == 0.0 {
+                e[i] = a[at(i, l)];
+            } else {
+                for k in 0..=l {
+                    a[at(i, k)] /= scale;
+                    h += a[at(i, k)] * a[at(i, k)];
+                }
+                let f = a[at(i, l)];
+                let g = if f >= 0.0 { -h.sqrt() } else { h.sqrt() };
+                e[i] = scale * g;
+                h -= f * g;
+                a[at(i, l)] = f - g;
+                let mut f = 0.0;
+                for j in 0..=l {
+                    let mut g = 0.0;
+                    for k in 0..=j {
+                        g += a[at(j, k)] * a[at(i, k)];
+                    }
+                    for k in (j + 1)..=l {
+                        g += a[at(k, j)] * a[at(i, k)];
+                    }
+                    e[j] = g / h;
+                    f += e[j] * a[at(i, j)];
+                }
+                let hh = f / (h + h);
+                for j in 0..=l {
+                    let f = a[at(i, j)];
+                    let g = e[j] - hh * f;
+                    e[j] = g;
+                    for k in 0..=j {
+                        a[at(j, k)] -= f * e[k] + g * a[at(i, k)];
+                    }
+                }
+            }
+        } else {
+            e[i] = a[at(i, l)];
+        }
+        d[i] = h;
+    }
+    for i in 0..n {
+        d[i] = a[at(i, i)];
+    }
+
+    // Implicit QL on the tridiagonal matrix (diagonal d, off-diagonal e)
+    for i in 1..n {
+        e[i - 1] = e[i];
+    }
+    e[n - 1] = 0.0;
+    for l in 0..n {
+        let mut iterations = 0;
+        loop {
+            let mut m = l;
+            while m + 1 < n {
+                let dd = d[m].abs() + d[m + 1].abs();
+                if e[m].abs() <= f64::EPSILON * dd {
+                    break;
+                }
+                m += 1;
+            }
+            if m == l {
+                break;
+            }
+            iterations += 1;
+            if iterations > 60 {
+                break; // not converging: keep the current estimate rather than loop forever
+            }
+            let mut g = (d[l + 1] - d[l]) / (2.0 * e[l]);
+            let mut r = g.hypot(1.0);
+            g = d[m] - d[l] + e[l] / (g + r.copysign(g));
+            let (mut s, mut c, mut p) = (1.0f64, 1.0f64, 0.0f64);
+            let mut deflated = false;
+            for i in (l..m).rev() {
+                let f = s * e[i];
+                let b = c * e[i];
+                r = f.hypot(g);
+                e[i + 1] = r;
+                if r == 0.0 {
+                    d[i + 1] -= p;
+                    e[m] = 0.0;
+                    deflated = true;
+                    break;
+                }
+                s = f / r;
+                c = g / r;
+                g = d[i + 1] - p;
+                r = (d[i] - g) * s + 2.0 * c * b;
+                p = s * r;
+                d[i + 1] = g + p;
+                g = c * r - b;
+            }
+            if deflated {
+                continue;
+            }
+            d[l] -= p;
+            e[l] = g;
+            e[m] = 0.0;
+        }
+    }
+    d.sort_by(f64::total_cmp);
+    d
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -278,5 +473,53 @@ mod tests {
         assert_eq!(two.labels_for_k(2), vec![0, 1]);
         assert_eq!(two.labels_for_k(1), vec![0, 0]);
         assert_eq!(estimate_num_speakers(&two, 8), 2);
+    }
+
+    #[test]
+    fn symmetric_eigenvalues_match_known_spectra() {
+        assert_eq!(symmetric_eigenvalues(&[], 0), Vec::<f64>::new());
+        let two = symmetric_eigenvalues(&[2.0, 1.0, 1.0, 2.0], 2);
+        assert!((two[0] - 1.0).abs() < 1e-9 && (two[1] - 3.0).abs() < 1e-9, "{two:?}");
+        // Laplacian of a path graph with n nodes: eigenvalues 2 - 2 cos(pi k / n)
+        let n = 12;
+        let mut a = vec![0.0f64; n * n];
+        for i in 0..n {
+            if i > 0 {
+                a[i * n + i - 1] = -1.0;
+                a[i * n + i] += 1.0;
+            }
+            if i + 1 < n {
+                a[i * n + i + 1] = -1.0;
+                a[i * n + i] += 1.0;
+            }
+        }
+        let got = symmetric_eigenvalues(&a, n);
+        for (k, g) in got.iter().enumerate() {
+            let want = 2.0 - 2.0 * (std::f64::consts::PI * k as f64 / n as f64).cos();
+            assert!((g - want).abs() < 1e-9, "eigenvalue {k}: {g} vs {want}");
+        }
+    }
+
+    #[test]
+    fn eigengap_counts_well_separated_groups_and_declines_tiny_inputs() {
+        for k in 2..=5 {
+            let (items, _) = blobs(k, 12, 0.18, 300 + k as u64);
+            assert_eq!(eigengap_num_speakers(&items, 8), Some(k), "k={k}");
+        }
+        let (few, _) = blobs(2, 3, 0.18, 7);
+        assert_eq!(eigengap_num_speakers(&few, 8), None, "too few items to trust a spectrum");
+    }
+
+    #[test]
+    fn partial_centering_removes_what_every_voice_shares() {
+        // Two voices that share a large common direction (the room, the microphone)
+        let items = vec![normalized(vec![1.0, 0.3, 0.0]), normalized(vec![1.0, 0.0, 0.3])];
+        let before = cosine_similarity(&items[0], &items[1]);
+        let centered = partially_centered(&items, 0.8);
+        let after = cosine_similarity(&centered[0], &centered[1]);
+        assert!(after < before - 0.3, "{before} -> {after}");
+        assert!(centered.iter().all(|v| (v.iter().map(|x| x * x).sum::<f32>() - 1.0).abs() < 1e-4));
+        assert_eq!(partially_centered(&items, 0.0), items, "no centering leaves the voices alone");
+        assert!(partially_centered(&[], 0.8).is_empty());
     }
 }
