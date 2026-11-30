@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import type { Block, PartialBlock } from '@blocknote/core';
 import { useCreateBlockNote } from '@blocknote/react';
+import { en } from '@blocknote/core/locales';
 import { BlockNoteView } from '@blocknote/shadcn';
 import '@blocknote/shadcn/style.css';
 import { useTheme } from '@/contexts/ThemeContext';
@@ -34,9 +35,21 @@ interface NotesEditorProps {
   autoFocus?: boolean;
 }
 
-/** A plain rich-text editor for the person's own notes (spec F-NOTE-1). */
+/** Free-form notes read as a page, not as blocks (plan PP2): no hint on every empty line, one
+ *  prompt on an empty page. */
+const NOTES_DICTIONARY = {
+  ...en,
+  placeholders: { ...en.placeholders, default: undefined, emptyDocument: 'Write your notes...' },
+};
+
+/** A plain rich-text editor for the person's own notes (spec F-NOTE-1). It reads as a page:
+ *  no block handles or slash menu; Markdown shortcuts (`-`, `#`, `[]`), Cmd+B/I and a formatting
+ *  bar on selected text still work (plan PP2). */
 export default function NotesEditor({ initialBlocks, onChange, autoFocus = false }: NotesEditorProps) {
-  const editor = useCreateBlockNote({ initialContent: initialBlocks as PartialBlock[] | undefined });
+  const editor = useCreateBlockNote({
+    initialContent: initialBlocks as PartialBlock[] | undefined,
+    dictionary: NOTES_DICTIONARY,
+  });
   const { theme } = useTheme();
 
   useEffect(() => {
@@ -67,7 +80,7 @@ export default function NotesEditor({ initialBlocks, onChange, autoFocus = false
 
   return (
     <EditorKeyboardExit>
-      <BlockNoteView editor={editor} theme={theme} />
+      <BlockNoteView editor={editor} theme={theme} sideMenu={false} slashMenu={false} className="quire-notes" />
     </EditorKeyboardExit>
   );
 }

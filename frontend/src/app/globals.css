@@ -269,3 +269,13 @@ html .bn-container .bn-editor:focus-visible {
 [data-node-type] {
   overflow: visible !important;
 }
+
+/* My notes read as a page (plan PP2): calmer type, no indent left for block handles */
+.quire-notes .bn-editor {
+  padding-inline: 1.25rem;
+  font-size: 0.975rem;
+  line-height: 1.65;
+}
+.quire-notes .bn-block-content {
+  padding-block: 1px;
+}
