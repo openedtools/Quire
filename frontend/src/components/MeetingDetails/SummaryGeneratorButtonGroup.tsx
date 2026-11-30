@@ -18,8 +18,11 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Sparkles, Settings, Loader2, FileText, Check, Square } from 'lucide-react';
 import { useState, useEffect, ReactNode } from 'react';
+import { useHasNotes } from '@/lib/userNotes';
 
 interface SummaryGeneratorButtonGroupProps {
+  /** Lets the button say when the summary will use My notes (plan PP3) */
+  meetingId?: string;
   languageSlot?: ReactNode;
   modelConfig: ModelConfig;
   setModelConfig: (config: ModelConfig | ((prev: ModelConfig) => ModelConfig)) => void;
@@ -42,6 +45,7 @@ export function SummaryGeneratorButtonGroup({
   setModelConfig,
   onSaveModelConfig,
   onGenerateSummary,
+  meetingId,
   onStopGeneration,
   customPrompt,
   summaryStatus,
@@ -54,6 +58,7 @@ export function SummaryGeneratorButtonGroup({
   onOpenModelSettings,
   languageSlot
 }: SummaryGeneratorButtonGroupProps) {
+  const usesNotes = useHasNotes(meetingId) && selectedTemplate !== 'thought_prompt';
   const [settingsDialogOpen, setSettingsDialogOpen] = useState(false);
 
   // Expose the function to open the modal via callback registration
@@ -107,7 +112,7 @@ export function SummaryGeneratorButtonGroup({
           title={
             isModelConfigLoading
               ? 'Loading model configuration...'
-              : hasSummary ? 'Regenerate AI Summary' : 'Generate AI Summary'
+              : `${hasSummary ? 'Regenerate AI Summary' : 'Generate AI Summary'}${usesNotes ? ', built on your notes' : ''}`
           }
         >
           {isModelConfigLoading ? (
@@ -121,7 +126,7 @@ export function SummaryGeneratorButtonGroup({
               <span className="hidden @[24rem]:inline">
                 {selectedTemplate === 'thought_prompt'
                   ? (hasSummary ? 'Make the prompt again' : 'Make it a prompt')
-                  : (hasSummary ? 'Regenerate Summary' : 'Generate Summary')}
+                  : `${hasSummary ? 'Regenerate Summary' : 'Generate Summary'}${usesNotes ? ' (uses your notes)' : ''}`}
               </span>
             </>
           )}

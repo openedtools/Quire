@@ -101,3 +101,9 @@ test('notes read as a page: no block handles or slash hint', async ({ page }) =>
   await expect(editor.locator('[data-content-type="bulletListItem"]', { hasText: 'Venue booked' })).toHaveCount(1);
   await shot(page, '33-notes-page');
 });
+
+test('Generate says it uses your notes when there are notes (PP3)', async ({ page }) => {
+  await open(page, '/meeting-details?id=meeting-1');
+  await page.getByRole('tab', { name: 'Summary' }).click();
+  await expect(page.getByRole('button', { name: /Summary \(uses your notes\)/ })).toBeVisible();
+});

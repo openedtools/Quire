@@ -5,6 +5,7 @@
 
 const JUMP = 'quire:jump-to-time';
 const APPEND = 'quire:append-to-notes';
+const NOTES_CHANGED = 'quire:notes-changed';
 
 export function jumpToTime(seconds: number): void {
   window.dispatchEvent(new CustomEvent<number>(JUMP, { detail: seconds }));
@@ -24,4 +25,18 @@ export function onAppendToNotes(handler: (markdown: string) => void): () => void
   const listener = (e: Event) => handler((e as CustomEvent<string>).detail);
   window.addEventListener(APPEND, listener);
   return () => window.removeEventListener(APPEND, listener);
+}
+
+/** My notes tells the summary pane whether there are notes, so Generate can say it uses them. */
+export function notesChanged(meetingId: string, hasNotes: boolean): void {
+  window.dispatchEvent(new CustomEvent(NOTES_CHANGED, { detail: { meetingId, hasNotes } }));
+}
+
+export function onNotesChanged(handler: (meetingId: string, hasNotes: boolean) => void): () => void {
+  const listener = (e: Event) => {
+    const { meetingId, hasNotes } = (e as CustomEvent<{ meetingId: string; hasNotes: boolean }>).detail;
+    handler(meetingId, hasNotes);
+  };
+  window.addEventListener(NOTES_CHANGED, listener);
+  return () => window.removeEventListener(NOTES_CHANGED, listener);
 }

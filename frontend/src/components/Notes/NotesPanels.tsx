@@ -11,6 +11,7 @@ import { useTranscripts } from '@/contexts/TranscriptContext';
 import { parseBlocks, type NotesContent } from './NotesEditor';
 import { AskBox } from '@/components/Ask/AskBox';
 import { CopyButton } from '@/components/CopyButton';
+import { notesChanged } from '@/lib/meetingEvents';
 import { saveStatusLabel, useDebouncedSave, type SaveStatus } from './useDebouncedSave';
 
 const NotesEditor = dynamic(() => import('./NotesEditor'), { ssr: false });
@@ -43,7 +44,8 @@ export function MeetingNotesPanel({ meetingId, autoFocus = false }: { meetingId:
   const onChange = useCallback((content: NotesContent) => {
     latest.current = content.markdown;
     schedule(content);
-  }, [schedule]);
+    notesChanged(meetingId, !!content.markdown.trim());
+  }, [schedule, meetingId]);
 
   useEffect(() => {
     let cancelled = false;
