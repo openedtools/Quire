@@ -49,6 +49,6 @@ describe('buildCopyForAI', () => {
     expect(COPY_FOR_AI_PROMPT).toMatch(/notes come first/i);
     expect(COPY_FOR_AI_PROMPT).toMatch(/action items/i);
     expect(COPY_FOR_AI_PROMPT).toMatch(/Notes and transcript differ/);
-    expect(COPY_FOR_AI_PROMPT).not.toMatch(/—/);
+    expect(COPY_FOR_AI_PROMPT).not.toMatch(new RegExp(String.fromCharCode(0x2014)));
   });
 });
