@@ -33,6 +33,7 @@ import Info from '../Info';
 import { Input } from '../ui/input';
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '../ui/input-group';
 import { saveWithRemoteConfirmation } from '@/lib/cloud';
+import { SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN } from '@/lib/sidebarWidth';
 
 const Sidebar: React.FC = () => {
   const router = useRouter();
@@ -54,7 +55,11 @@ const Sidebar: React.FC = () => {
     renameFolder,
     deleteFolder,
     moveMeetingToFolder,
+    sidebarWidth,
+    setSidebarWidth,
   } = useSidebar();
+  // Dragging the sidebar's right edge (plan PS2); no width animation while it follows the pointer
+  const [resizing, setResizing] = useState(false);
 
   // Get recording state from RecordingStateContext (single source of truth)
   const { isRecording } = useRecordingState();
@@ -762,10 +767,10 @@ const Sidebar: React.FC = () => {
   };
 
   return (
-    <div className="fixed top-0 left-0 h-screen z-40">
+    <aside aria-label="Meetings sidebar" className="fixed top-0 left-0 h-screen z-40">
       <div
-        className={`h-screen bg-surface border-r border-line flex flex-col transition-all duration-300 ${isCollapsed ? 'w-16' : 'w-64'
-          }`}
+        className={`h-screen bg-surface border-r border-line flex flex-col ${resizing ? '' : 'transition-[width] duration-300'}`}
+        style={{ width: 'var(--sidebar-width, 4rem)' }}
       >
         {/*  Header with traffic light spacing */}
         <div className="flex-shrink-0 h-22 flex items-center">
@@ -1026,7 +1031,43 @@ const Sidebar: React.FC = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+      {!isCollapsed && (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize sidebar"
+          aria-valuenow={sidebarWidth}
+          aria-valuemin={SIDEBAR_MIN}
+          aria-valuemax={SIDEBAR_MAX}
+          title="Drag to resize. Double-click to reset."
+          tabIndex={0}
+          className="group absolute right-0 top-0 z-50 flex h-full w-3 translate-x-1/2 cursor-col-resize justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            e.currentTarget.setPointerCapture(e.pointerId);
+            setResizing(true);
+          }}
+          onPointerMove={(e) => {
+            if (resizing) setSidebarWidth(e.clientX);
+          }}
+          onPointerUp={(e) => {
+            if (!resizing) return;
+            setResizing(false);
+            setSidebarWidth(e.clientX, true);
+          }}
+          onPointerCancel={() => setResizing(false)}
+          onDoubleClick={() => setSidebarWidth(SIDEBAR_DEFAULT, true)}
+          onKeyDown={(e) => {
+            const step = e.key === 'ArrowLeft' ? -16 : e.key === 'ArrowRight' ? 16 : 0;
+            if (!step) return;
+            e.preventDefault();
+            setSidebarWidth(sidebarWidth + step, true);
+          }}
+        >
+          <div className="h-full w-px bg-transparent transition-[width,background-color] duration-150 group-hover:w-1 group-hover:bg-accent group-active:bg-accent-strong" />
+        </div>
+      )}
+    </aside>
   );
 };
 

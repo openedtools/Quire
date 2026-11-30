@@ -240,7 +240,7 @@ export default function Home() {
         {!recordingState.isRecording && (
           <HomeHills
             className="fixed top-0 z-20 w-[620px] max-w-[55vw] transition-[left] duration-300"
-            style={{ left: sidebarCollapsed ? '4rem' : '16rem' }}
+            style={{ left: 'var(--sidebar-width, 4rem)' }}
           />
         )}
         {recordingState.isRecording && !transcriptHidden && (
