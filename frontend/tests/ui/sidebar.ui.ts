@@ -35,7 +35,7 @@ test('drag a meeting into a closed folder: it moves and the folder opens (PS1)',
   await page.screenshot({ path: path.join(OUT, `40-sidebar-dropped-${test.info().project.name}.png`) });
 });
 
-test('drop on the Meetings heading takes a meeting out of its folder (PS1)', async ({ page }) => {
+test('drop on the Meeting notes heading takes a meeting out of its folder (PS1)', async ({ page }) => {
   await open(page);
   await folder(page, 'Planning').click();
   await meeting(page, 'Weekly planning').dragTo(sidebar(page).getByTestId('unfile-drop'));
@@ -106,4 +106,17 @@ test('collapsing gives the icon bar and expanding returns to the chosen width (P
   await expect(page.getByRole('separator', { name: 'Resize sidebar' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Show meeting list' }).click();
   await expect.poll(async () => Math.abs((await sidebarWidth(page)) - 360)).toBeLessThan(6);
+});
+
+test('holding a meeting over a closed folder opens it before the drop (PS1)', async ({ page }) => {
+  await open(page);
+  const people = folder(page, 'People');
+  const source = (await meeting(page, 'Course design sync').boundingBox())!;
+  const target = (await people.boundingBox())!;
+  await page.mouse.move(source.x + 20, source.y + source.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(target.x + 30, target.y + target.height / 2, { steps: 10 });
+  await page.mouse.move(target.x + 32, target.y + target.height / 2);
+  await expect(people).toHaveAttribute('aria-expanded', 'true', { timeout: 2000 });
+  await page.mouse.up();
 });

@@ -60,6 +60,14 @@ const Sidebar: React.FC = () => {
   } = useSidebar();
   // Dragging the sidebar's right edge (plan PS2); no width animation while it follows the pointer
   const [resizing, setResizing] = useState(false);
+  // Drag a meeting onto a folder, or onto the Meeting notes heading to unfile it (plan PS1)
+  const draggedMeeting = useRef<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearOpenTimer = () => {
+    if (openTimer.current) clearTimeout(openTimer.current);
+    openTimer.current = null;
+  };
 
   // Get recording state from RecordingStateContext (single source of truth)
   const { isRecording } = useRecordingState();
@@ -609,6 +617,54 @@ const Sidebar: React.FC = () => {
     return searchResults.find(result => result.id === itemId);
   };
 
+  /** The folder (id) or the unfile target (null) a drop would move the dragged meeting to. */
+  const dropProps = (target: string | null, key: string, isExpanded = true) => ({
+    'data-drop-target': dropTarget === key ? 'true' : undefined,
+    onDragOver: (e: React.DragEvent) => {
+      if (!draggedMeeting.current) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      if (dropTarget !== key) {
+        setDropTarget(key);
+        clearOpenTimer();
+        // A closed folder opens when the meeting is held over it
+        if (target && !isExpanded) openTimer.current = setTimeout(() => expandFolder(target), 500);
+      }
+    },
+    onDragLeave: (e: React.DragEvent) => {
+      if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+      if (dropTarget === key) setDropTarget(null);
+      clearOpenTimer();
+    },
+    onDrop: async (e: React.DragEvent) => {
+      e.preventDefault();
+      clearOpenTimer();
+      setDropTarget(null);
+      const meetingId = draggedMeeting.current;
+      draggedMeeting.current = null;
+      if (!meetingId) return;
+      const current = meetings.find((m) => m.id === meetingId)?.folder_id ?? null;
+      if (current === target) return;
+      if (await moveMeetingToFolder(meetingId, target)) {
+        if (target) expandFolder(target);
+      }
+    },
+  });
+
+  const dragMeetingProps = (meetingId: string) => ({
+    draggable: true,
+    onDragStart: (e: React.DragEvent) => {
+      draggedMeeting.current = meetingId;
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', meetingId);
+    },
+    onDragEnd: () => {
+      draggedMeeting.current = null;
+      setDropTarget(null);
+      clearOpenTimer();
+    },
+  });
+
   const renderItem = (item: SidebarItem, depth = 0) => {
     // While searching, folders with hits open themselves so the matches are visible
     const isExpanded = expandedFolders.has(item.id) || (!!searchQuery.trim() && !!item.userFolder);
@@ -626,13 +682,15 @@ const Sidebar: React.FC = () => {
     return (
       <div key={item.id}>
         <div
-          className={`flex items-center transition-all duration-150 group ${item.type === 'folder' && depth === 0
+          className={`flex items-center transition-all duration-150 group data-[drop-target=true]:bg-accent-tint data-[drop-target=true]:ring-2 data-[drop-target=true]:ring-inset data-[drop-target=true]:ring-accent ${item.type === 'folder' && depth === 0
             ? 'p-3 text-lg font-semibold h-10 mx-3 mt-3 rounded-lg'
             : `px-2 min-h-8 py-1 my-px rounded-control text-sm ${isActive ? 'bg-surface-hover text-ink font-medium' :
               hasTranscriptMatch ? 'bg-warning-tint' : 'text-ink hover:bg-surface-hover'
             } cursor-pointer`
             }`}
           style={item.type === 'folder' && depth === 0 ? {} : { paddingLeft }}
+          {...(item.type === 'folder' && item.userFolder ? dropProps(item.id, item.id, isExpanded) : {})}
+          {...(item.type === 'file' && isMeetingItem ? dragMeetingProps(item.id) : {})}
           role="button"
           tabIndex={0}
           aria-expanded={item.type === 'folder' ? isExpanded : undefined}
@@ -875,7 +933,10 @@ const Sidebar: React.FC = () => {
                 {filteredSidebarItems.filter(item => item.type === 'folder').map(item => (
                   <div key={item.id}>
                     <div
-                      className="flex items-center gap-2 h-8 px-2 mx-2 mt-4 text-xs font-semibold uppercase tracking-wide text-ink-muted"
+                      data-testid="unfile-drop"
+                      title="Drop a meeting here to take it out of its folder"
+                      {...dropProps(null, 'unfile')}
+                      className="flex items-center gap-2 h-8 px-2 mx-2 mt-4 rounded-control text-xs font-semibold uppercase tracking-wide text-ink-muted data-[drop-target=true]:bg-accent-tint data-[drop-target=true]:ring-2 data-[drop-target=true]:ring-inset data-[drop-target=true]:ring-accent"
                     >
                       <span>{item.title}</span>
                       {searchQuery && item.id === 'meetings' && isSearching && (
