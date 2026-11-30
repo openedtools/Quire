@@ -107,3 +107,37 @@ test('Generate says it uses your notes when there are notes (PP3)', async ({ pag
   await page.getByRole('tab', { name: 'Summary' }).click();
   await expect(page.getByRole('button', { name: /Summary \(uses your notes\)/ })).toBeVisible();
 });
+
+async function catchClipboard(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __copied: string[] };
+    w.__copied = [];
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t: string) => { w.__copied.push(t); } }, configurable: true });
+  });
+}
+const copied = (page: Page) => page.evaluate(() => (window as unknown as { __copied: string[] }).__copied);
+
+test('saved meeting: Copy notes + transcript copies a prompt, the notes and the transcript (PP4)', async ({ page }) => {
+  await catchClipboard(page);
+  await open(page, '/meeting-details?id=meeting-1');
+  await page.getByRole('button', { name: 'Copy notes and transcript for another AI' }).click();
+  await expect(page.getByRole('button', { name: 'Notes and transcript copied' })).toBeVisible();
+  const [text] = await copied(page);
+  expect(text).toMatch(/^Please write a clear summary/);
+  expect(text).toContain('# Weekly planning');
+  expect(text).toContain('First two items are funded from the current budget');
+  expect(text).toMatch(/<transcript>\n\[\d{2}:\d{2}\] /);
+});
+
+test('recording: Copy notes + transcript is beside the live notes (PP4)', async ({ page }) => {
+  await catchClipboard(page);
+  await open(page, '/');
+  await page.getByRole('main').getByRole('button', { name: 'Start recording' }).click();
+  const gotIt = page.getByRole('button', { name: 'Got it' });
+  if (await gotIt.isVisible().catch(() => false)) await gotIt.click();
+  await page.locator('[contenteditable="true"]').first().click();
+  await page.keyboard.type('Ask about the deadline');
+  await page.waitForTimeout(800);
+  await page.getByRole('button', { name: 'Copy notes and transcript for another AI' }).click();
+  await expect.poll(async () => (await copied(page))[0] ?? '').toContain('Ask about the deadline');
+});

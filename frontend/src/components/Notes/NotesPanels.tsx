@@ -10,6 +10,8 @@ import { indexedDBService } from '@/services/indexedDBService';
 import { useTranscripts } from '@/contexts/TranscriptContext';
 import { parseBlocks, type NotesContent } from './NotesEditor';
 import { AskBox } from '@/components/Ask/AskBox';
+import { CopyForAIButton } from './CopyForAIButton';
+import type { CopyForAIInput } from '@/lib/copyForAI';
 import { CopyButton } from '@/components/CopyButton';
 import { notesChanged } from '@/lib/meetingEvents';
 import { saveStatusLabel, useDebouncedSave, type SaveStatus } from './useDebouncedSave';
@@ -73,6 +75,26 @@ export function MeetingNotesPanel({ meetingId, autoFocus = false }: { meetingId:
   );
 }
 
+/** The live notes title row, with Copy notes + transcript (plan PP4). */
+function LiveNotesTitle({ getNotes }: { getNotes: () => Promise<string | undefined> }) {
+  const { transcripts, meetingTitle } = useTranscripts();
+  const latest = useRef(transcripts);
+  latest.current = transcripts;
+  const gather = useCallback(async (): Promise<CopyForAIInput> => ({
+    title: meetingTitle,
+    date: new Date(),
+    notes: await getNotes(),
+    lines: latest.current.map((t) => ({ start: t.audio_start_time, speaker: t.speaker, text: t.text })),
+    speakerNames: {},
+  }), [getNotes, meetingTitle]);
+  return (
+    <div className="flex items-center justify-between gap-3 px-6 pt-4">
+      <h2 className="text-lg text-ink">My notes</h2>
+      <CopyForAIButton gather={gather} />
+    </div>
+  );
+}
+
 /**
  * My notes during a recording. A recording started from a notes-first meeting writes straight to
  * that meeting, which already exists (spec F-NM-3). Otherwise the meeting is not saved yet, so
@@ -89,9 +111,7 @@ function TargetMeetingNotes({ meetingId }: { meetingId: string }) {
   const getLiveNotes = useCallback(async () => (await loadMeetingNotes(meetingId))?.body_markdown, [meetingId]);
   return (
     <aside aria-label="My notes" className="flex h-full w-full min-w-0 flex-col bg-paper">
-      <div className="px-6 pt-4">
-        <h2 className="text-lg text-ink">My notes</h2>
-      </div>
+      <LiveNotesTitle getNotes={getLiveNotes} />
       <div className="min-h-0 flex-1">
         <MeetingNotesPanel meetingId={meetingId} />
       </div>
@@ -126,9 +146,7 @@ function SessionNotes({ sessionId }: { sessionId: string | null }) {
 
   return (
     <aside aria-label="My notes" className="flex h-full w-full min-w-0 flex-col bg-paper">
-      <div className="px-6 pt-4">
-        <h2 className="text-lg text-ink">My notes</h2>
-      </div>
+      <LiveNotesTitle getNotes={getLiveNotes} />
       <NotesHeader status={status} hint="Saved as you type. The summary builds on them." />
       <div className="flex-1 overflow-y-auto px-2 pb-6">
         {sessionId && initial && <NotesEditor key={sessionId} initialBlocks={initial.blocks} onChange={schedule} />}
