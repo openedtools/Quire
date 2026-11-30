@@ -667,6 +667,37 @@ Status: approved by the owner on 2026-11-30 at the plan gate, PS1 and PS2 as rec
 * **Review fixes.** Grabbing the sidebar edge no longer makes it jump, a lost pointer still saves the width, the sidebar never takes more than half the window, and the sidebar and everything beside it now change width together without a 300 ms animation on only some of them.
 * **Not verified in the installed app yet.** The UI tests run in Chromium with a mocked core; dragging needs a check in the real app on the Mac and on Windows.
 
+## Phase Q. Faster options: Gemini and a cost guide, live cloud transcription with Soniox, the graphics card on Windows
+
+Status: approved by the owner on 2026-11-30 at the plan gate, PQ1 to PQ3 as recommended. Asked for after using the Phase S build: the local model is too slow for summaries and questions. The owner chose Gemini plus a cost guide, live transcription with Soniox, and the graphics card on Windows. Desktop only. Branch `enhance/quire-cloud`. Same rules: tests first, one commit per item, independent review, made-up fixtures only. Every cloud path stays behind the cloud switch (F-MOD-5), which stays off by default, so with it off the app is as local as before (NF-1).
+
+### What the research found (shapes the plan)
+* Cloud summaries and Ask already work for OpenAI, Claude, Groq, OpenRouter and a custom server, behind the cloud switch, with keys in the system credential store (Phase C). Gemini is not a provider. Google offers an OpenAI-compatible endpoint, so Gemini can reuse the existing OpenAI client with a fixed address instead of a new client.
+* Prices seen on 2026-11-30 for one hour-long meeting (about 12,000 tokens in, 1,000 out): OpenAI gpt-5-nano about $0.001, Claude Haiku 5.5 about $0.002, Gemini 2.5 Flash-Lite about $0.002, Groq gpt-oss-20b about $0.001 (price not confirmed on Groq's own page). Gemini has a free tier, but Google's pricing page says free-tier content is used to improve Google products; paid-tier content is not. Groq's free tier allows 8,000 tokens a minute, too few for a full transcript in one request.
+* No cloud transcription exists: Phase C removed the dead Deepgram, ElevenLabs, Groq and OpenAI options (PC3), and said bringing one back is its own plan. This is that plan.
+* Soniox: $0.12 an hour live, $0.10 an hour from a file, speaker labels included, live audio is not stored, and audio is never used for training. It streams over a WebSocket and returns words as they are recognised, marked final or not, which fits the live words added in Phase P (PP6): unfinished words go to the preview line, final words to the transcript.
+* Other speech services cost more (Deepgram about $0.29, AssemblyAI about $0.30 an hour live, both charge extra for speakers) or train on audio by default. Groq Whisper is the cheapest from a file ($0.04 an hour) but has no live mode and no speakers.
+* Granola's free plan is paid for by venture funding (about $190M raised); it uses Deepgram and AssemblyAI for speech and OpenAI and Anthropic for summaries under no-training agreements, and limits history to 30 days rather than limiting meetings.
+* The Windows build runs the summary model (`llama-helper`) on the processor only; the Mac build already uses Metal. llama.cpp has a Vulkan backend that runs on NVIDIA, AMD and Intel graphics. The Windows build is cross-built on the Mac with `cargo xwin`, so Vulkan needs its shader compiler and headers on the Mac and the Vulkan import library for Windows. A Vulkan build fails to start where no Vulkan driver is installed, so the processor build has to stay as a fallback.
+
+### Decisions for you at this gate
+* **PQ1. Gemini and the cost guide.** Recommended: add Gemini to the summary and Ask providers, with a key field like the others. Beside each cloud provider and model, show the rough cost of one hour-long meeting, mark the cheapest sensible choice, and give the date the prices were checked with a link to the provider's price page. Prices live in a config file in the repository, not in code, so they can be updated without touching logic. Gemini shows one extra line: "On Google's free tier, Google may use what you send to improve its products." The app cannot tell a free key from a paid one, so the line is always shown.
+* **PQ2. Live transcription with Soniox.** Recommended: a Soniox choice under Transcription, labelled "Sends audio to Soniox" and unavailable while the cloud switch is off. When chosen, the recording's audio streams to Soniox during the meeting; unfinished words show as the live preview and final words as transcript lines with Soniox's speaker labels (Speaker 1, Speaker 2 and so on, renamed as now). The audio is still recorded on this computer as before. If the connection drops or the key is rejected, the app says so once and carries on with the local model for the rest of the meeting, so a meeting is never lost. Local Parakeet stays the default. Not in this phase: sending an old recording to Soniox, and matching Soniox's speakers to voices remembered in People (that matching uses the local speaker model).
+* **PQ3. The graphics card on Windows.** Recommended: build the Windows summary engine twice, with Vulkan and for the processor only, and use the Vulkan one when it starts and loads a model, falling back to the processor one otherwise. The model guide (Phase L, L5) stops telling NVIDIA owners to go to Ollama or LM Studio. If Vulkan cannot be cross-built on the Mac, this item stops and comes back to you with the options (build on the PC, or drop it) rather than changing the release process silently.
+
+### Order of work
+* **Q1** Gemini provider and its key (PQ1); **Q2** the price file and the cost guide in the model settings (PQ1); **Q3** Soniox live transcription with fallback to local (PQ2); **Q4** Vulkan summary engine on Windows with the processor fallback (PQ3); **Q5** close-out: spec updates (F-MOD-3 brought back for Soniox, F-MOD-4 adds Gemini, the network inventory gains the Gemini and Soniox call sites with `// net:` tags), verify, independent review, Playwright screenshots, desktop release when you ask.
+
+### Your checklist after Phase Q
+* With the cloud switch off, check that Gemini and Soniox cannot be chosen. Turn it on, add a Gemini key, summarise a meeting and ask a question. Add a Soniox key, record a short call, check that words and speakers appear live, then turn off Wi-Fi mid-meeting and check that it carries on locally. On the PC, summarise a meeting with a local model and compare the time with before.
+
+### Risks
+* Prices and model names change often; the guide shows the date they were checked and is only a guide.
+* Soniox's speaker labels are per meeting, so the same person is "Speaker 1" in one meeting and may be "Speaker 2" in the next until renamed.
+* A Soniox key is needed; Soniox's site did not state free credits. Live transcription costs about $0.12 an hour while recording.
+* The Vulkan cross-build may not work from the Mac (see PQ3). Even when it does, the speed gain depends on the PC's graphics and needs a check on the real PC.
+* Turning the cloud switch on sends transcripts or audio off this computer, which is the trade-off the owner accepted for speed; it stays a per-provider, opt-in choice.
+
 ## Deviations from this plan (recorded as the work proceeds)
 
 | WP | Plan said | What was done | Why |
