@@ -260,6 +260,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 
   // Everything beside the sidebar lines up with this one variable
   useEffect(() => {
+    if (typeof document === 'undefined') return;
     document.documentElement.style.setProperty('--sidebar-width', sidebarCssWidth(isCollapsed, sidebarWidth));
   }, [isCollapsed, sidebarWidth]);
 
