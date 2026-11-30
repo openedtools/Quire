@@ -649,7 +649,7 @@ Status: approved by the owner on 2026-11-30 at the plan gate, PS1 and PS2 as rec
 * The sidebar is a fixed 16rem (`w-64`), 4rem when collapsed. The same 16rem is written separately in `MainContent`, the live screen's hills (`app/page.tsx`) and the status overlays (`StatusOverlays.tsx`), so the width has to come from one place.
 
 ### Decisions for you at this gate
-* **PS1. Drag and drop.** Recommended: drag a meeting onto a folder to move it there; drop it on the "Meetings" heading to take it out of every folder. The folder under the pointer is highlighted, and a closed folder opens after you hold the meeting over it for about half a second. The folder that receives the meeting opens so you can see it land. Dropping on the folder it is already in does nothing. "Move to folder" stays for the keyboard and for anyone who prefers a menu. Not in this phase: moving several meetings at once, and reordering folders.
+* **PS1. Drag and drop.** Recommended: drag a meeting onto a folder to move it there; drop it on the "Meeting notes" heading to take it out of every folder. The folder under the pointer is highlighted, and a closed folder opens after you hold the meeting over it for about half a second. The folder that receives the meeting opens so you can see it land. Dropping on the folder it is already in does nothing. "Move to folder" stays for the keyboard and for anyone who prefers a menu. Not in this phase: moving several meetings at once, and reordering folders.
 * **PS2. Sidebar width.** Recommended: drag the sidebar's right edge anywhere from 12rem to 30rem (about 190 to 480 px); double-click the edge to go back to 16rem; the width is remembered. Collapsing still gives the narrow icon bar, and expanding returns to your width. Everything beside the sidebar follows it.
 
 ### Order of work
@@ -661,6 +661,11 @@ Status: approved by the owner on 2026-11-30 at the plan gate, PS1 and PS2 as rec
 ### Risks
 * The native drag preview looks slightly different on Mac and Windows; it is the system's own and is not styled.
 * Very long folder or meeting names still cut off with an ellipsis at narrow widths; widening the sidebar shows more.
+
+### Phase S deviations (2026-11-30)
+* **Pointer events instead of HTML5 drag and drop.** The independent review found that Tauri's native file drop, which audio import relies on, blocks HTML5 drag and drop in the Windows webview, and WebKit's dragleave makes the highlight flicker. Meetings are now dragged with pointer events and the folder under the pointer is found by hit-testing, so it works the same in every webview and leaves file import untouched. Behaviour is as approved, plus Escape cancels a drag and a small preview with the meeting's name follows the pointer.
+* **Review fixes.** Grabbing the sidebar edge no longer makes it jump, a lost pointer still saves the width, the sidebar never takes more than half the window, and the sidebar and everything beside it now change width together without a 300 ms animation on only some of them.
+* **Not verified in the installed app yet.** The UI tests run in Chromium with a mocked core; dragging needs a check in the real app on the Mac and on Windows.
 
 ## Deviations from this plan (recorded as the work proceeds)
 

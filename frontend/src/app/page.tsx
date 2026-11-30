@@ -42,7 +42,7 @@ export default function Home() {
 
   // Hooks
   const { hasMicrophone } = usePermissionCheck();
-  const { setIsMeetingActive, isCollapsed: sidebarCollapsed, refetchMeetings } = useSidebar();
+  const { setIsMeetingActive, refetchMeetings } = useSidebar();
   const { modals, messages, showModal, hideModal } = useModalState(transcriptModelConfig);
   const { isRecordingDisabled, setIsRecordingDisabled } = useRecordingStateSync(isRecording, setIsRecordingState, setIsMeetingActive);
   const { handleRecordingStart } = useRecordingStart(isRecording, setIsRecordingState, showModal);
@@ -239,7 +239,7 @@ export default function Home() {
         {/* The iPhone's landscapes (PL6): sage hills in the corner at rest, terracotta hills while recording */}
         {!recordingState.isRecording && (
           <HomeHills
-            className="fixed top-0 z-20 w-[620px] max-w-[55vw] transition-[left] duration-300"
+            className="fixed top-0 z-20 w-[620px] max-w-[55vw]"
             style={{ left: 'var(--sidebar-width, 4rem)' }}
           />
         )}
@@ -310,7 +310,6 @@ export default function Home() {
         <StatusOverlays
           isProcessing={status === RecordingStatus.PROCESSING_TRANSCRIPTS && !recordingState.isRecording}
           isSaving={status === RecordingStatus.SAVING}
-          sidebarCollapsed={sidebarCollapsed}
         />
       </div>
     </div>

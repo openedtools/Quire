@@ -24,4 +24,10 @@ describe('sidebar width', () => {
     expect(sidebarCssWidth(true, 400)).toBe('64px');
     expect(sidebarCssWidth(false, 400)).toBe('400px');
   });
+
+  test('the sidebar never takes more than half a narrow window', () => {
+    expect(clampSidebarWidth(480, 700)).toBe(350);
+    expect(clampSidebarWidth(480, 300)).toBe(192);
+    expect(clampSidebarWidth(300, 1400)).toBe(300);
+  });
 });

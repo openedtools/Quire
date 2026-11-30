@@ -60,14 +60,23 @@ const Sidebar: React.FC = () => {
   } = useSidebar();
   // Dragging the sidebar's right edge (plan PS2); no width animation while it follows the pointer
   const [resizing, setResizing] = useState(false);
-  // Drag a meeting onto a folder, or onto the Meeting notes heading to unfile it (plan PS1)
-  const draggedMeeting = useRef<string | null>(null);
+  const resizeOffset = useRef(0);
+  // Drag a meeting onto a folder, or onto the Meeting notes heading to unfile it (plan PS1).
+  // Built on pointer events, not HTML5 drag and drop: Tauri's native file drop (used for audio
+  // import) blocks HTML5 drag and drop in the Windows webview, and WebKit's dragleave flickers.
+  const [drag, setDrag] = useState<{ meetingId: string; title: string; x: number; y: number } | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const suppressClick = useRef(false);
+  const dragCleanup = useRef<(() => void) | null>(null);
   const clearOpenTimer = () => {
     if (openTimer.current) clearTimeout(openTimer.current);
     openTimer.current = null;
   };
+  useEffect(() => () => {
+    dragCleanup.current?.();
+    clearOpenTimer();
+  }, []);
 
   // Get recording state from RecordingStateContext (single source of truth)
   const { isRecording } = useRecordingState();
@@ -617,53 +626,79 @@ const Sidebar: React.FC = () => {
     return searchResults.find(result => result.id === itemId);
   };
 
-  /** The folder (id) or the unfile target (null) a drop would move the dragged meeting to. */
-  const dropProps = (target: string | null, key: string, isExpanded = true) => ({
+  /** Marks a drop target: a folder (its id) or the Meeting notes heading ('unfile'). */
+  const dropProps = (key: string, isExpanded = true) => ({
+    'data-drop-key': key,
+    'data-drop-open': isExpanded ? 'true' : 'false',
     'data-drop-target': dropTarget === key ? 'true' : undefined,
-    onDragOver: (e: React.DragEvent) => {
-      if (!draggedMeeting.current) return;
-      e.preventDefault();
-      e.dataTransfer.dropEffect = 'move';
-      if (dropTarget !== key) {
+  });
+
+  /** The drop target under a point, if any. */
+  const targetAt = (x: number, y: number): { key: string; open: boolean } | null => {
+    const el = (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>('[data-drop-key]');
+    return el ? { key: el.dataset.dropKey!, open: el.dataset.dropOpen === 'true' } : null;
+  };
+
+  const startMeetingDrag = (e: React.PointerEvent, meetingId: string, title: string) => {
+    // Primary button only, and not from the row's own buttons
+    if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let dragging = false;
+    let current: string | null = null;
+
+    const finish = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', cancel);
+      window.removeEventListener('keydown', onKey);
+      dragCleanup.current = null;
+      clearOpenTimer();
+      setDropTarget(null);
+      setDrag(null);
+    };
+    const cancel = () => finish();
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') finish();
+    };
+    const onMove = (ev: PointerEvent) => {
+      if (!dragging) {
+        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 5) return;
+        dragging = true;
+      }
+      setDrag({ meetingId, title, x: ev.clientX, y: ev.clientY });
+      const target = targetAt(ev.clientX, ev.clientY);
+      const key = target?.key ?? null;
+      if (key !== current) {
+        current = key;
         setDropTarget(key);
         clearOpenTimer();
         // A closed folder opens when the meeting is held over it
-        if (target && !isExpanded) openTimer.current = setTimeout(() => expandFolder(target), 500);
+        if (key && key !== 'unfile' && !target!.open) openTimer.current = setTimeout(() => expandFolder(key), 500);
       }
-    },
-    onDragLeave: (e: React.DragEvent) => {
-      if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
-      if (dropTarget === key) setDropTarget(null);
-      clearOpenTimer();
-    },
-    onDrop: async (e: React.DragEvent) => {
-      e.preventDefault();
-      clearOpenTimer();
-      setDropTarget(null);
-      const meetingId = draggedMeeting.current;
-      draggedMeeting.current = null;
-      if (!meetingId) return;
-      const current = meetings.find((m) => m.id === meetingId)?.folder_id ?? null;
-      if (current === target) return;
-      if (await moveMeetingToFolder(meetingId, target)) {
-        if (target) expandFolder(target);
-      }
-    },
-  });
+    };
+    const onUp = async (ev: PointerEvent) => {
+      const wasDragging = dragging;
+      const target = wasDragging ? targetAt(ev.clientX, ev.clientY) : null;
+      finish();
+      if (!wasDragging) return;
+      // The click that ends a drag must not open the meeting
+      suppressClick.current = true;
+      setTimeout(() => { suppressClick.current = false; }, 0);
+      if (!target) return;
+      const folderId = target.key === 'unfile' ? null : target.key;
+      const currentFolder = meetings.find((m) => m.id === meetingId)?.folder_id ?? null;
+      if (currentFolder === folderId) return;
+      if ((await moveMeetingToFolder(meetingId, folderId)) && folderId) expandFolder(folderId);
+    };
 
-  const dragMeetingProps = (meetingId: string) => ({
-    draggable: true,
-    onDragStart: (e: React.DragEvent) => {
-      draggedMeeting.current = meetingId;
-      e.dataTransfer.effectAllowed = 'move';
-      e.dataTransfer.setData('text/plain', meetingId);
-    },
-    onDragEnd: () => {
-      draggedMeeting.current = null;
-      setDropTarget(null);
-      clearOpenTimer();
-    },
-  });
+    dragCleanup.current?.();
+    dragCleanup.current = finish;
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', cancel);
+    window.addEventListener('keydown', onKey);
+  };
 
   const renderItem = (item: SidebarItem, depth = 0) => {
     // While searching, folders with hits open themselves so the matches are visible
@@ -689,14 +724,15 @@ const Sidebar: React.FC = () => {
             } cursor-pointer`
             }`}
           style={item.type === 'folder' && depth === 0 ? {} : { paddingLeft }}
-          {...(item.type === 'folder' && item.userFolder ? dropProps(item.id, item.id, isExpanded) : {})}
-          {...(item.type === 'file' && isMeetingItem ? dragMeetingProps(item.id) : {})}
+          {...(item.type === 'folder' && item.userFolder ? dropProps(item.id, isExpanded) : {})}
+          onPointerDown={item.type === 'file' && isMeetingItem ? (e) => startMeetingDrag(e, item.id, item.title) : undefined}
           role="button"
           tabIndex={0}
           aria-expanded={item.type === 'folder' ? isExpanded : undefined}
           aria-current={isActive ? 'page' : undefined}
           onKeyDown={activateOnKey}
           onClick={() => {
+            if (suppressClick.current) return;
             if (item.type === 'folder') {
               toggleFolder(item.id);
             } else {
@@ -825,9 +861,9 @@ const Sidebar: React.FC = () => {
   };
 
   return (
-    <aside aria-label="Meetings sidebar" className="fixed top-0 left-0 h-screen z-40">
+    <aside aria-label="Meetings sidebar" className={`fixed top-0 left-0 h-screen z-40 ${drag ? 'select-none cursor-grabbing' : ''}`}>
       <div
-        className={`h-screen bg-surface border-r border-line flex flex-col ${resizing ? '' : 'transition-[width] duration-300'}`}
+        className="h-screen bg-surface border-r border-line flex flex-col"
         style={{ width: 'var(--sidebar-width, 4rem)' }}
       >
         {/*  Header with traffic light spacing */}
@@ -934,8 +970,8 @@ const Sidebar: React.FC = () => {
                   <div key={item.id}>
                     <div
                       data-testid="unfile-drop"
-                      title="Drop a meeting here to take it out of its folder"
-                      {...dropProps(null, 'unfile')}
+                      title="Drag a meeting here to take it out of its folder"
+                      {...dropProps('unfile')}
                       className="flex items-center gap-2 h-8 px-2 mx-2 mt-4 rounded-control text-xs font-semibold uppercase tracking-wide text-ink-muted data-[drop-target=true]:bg-accent-tint data-[drop-target=true]:ring-2 data-[drop-target=true]:ring-inset data-[drop-target=true]:ring-accent"
                     >
                       <span>{item.title}</span>
@@ -1092,6 +1128,15 @@ const Sidebar: React.FC = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {drag && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed z-[60] max-w-64 truncate rounded-control border border-line bg-paper px-3 py-1.5 text-sm text-ink shadow-sm"
+          style={{ left: drag.x + 12, top: drag.y + 8 }}
+        >
+          {drag.title}
+        </div>
+      )}
       {!isCollapsed && (
         <div
           role="separator"
@@ -1104,19 +1149,26 @@ const Sidebar: React.FC = () => {
           tabIndex={0}
           className="group absolute right-0 top-0 z-50 flex h-full w-3 translate-x-1/2 cursor-col-resize justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
           onPointerDown={(e) => {
+            if (e.button !== 0) return;
             e.preventDefault();
             e.currentTarget.setPointerCapture(e.pointerId);
+            // Keep the grab point under the pointer, so a click does not move the edge
+            resizeOffset.current = e.clientX - sidebarWidth;
             setResizing(true);
           }}
           onPointerMove={(e) => {
-            if (resizing) setSidebarWidth(e.clientX);
+            if (resizing) setSidebarWidth(e.clientX - resizeOffset.current);
           }}
           onPointerUp={(e) => {
             if (!resizing) return;
             setResizing(false);
-            setSidebarWidth(e.clientX, true);
+            setSidebarWidth(e.clientX - resizeOffset.current, true);
           }}
-          onPointerCancel={() => setResizing(false)}
+          onLostPointerCapture={() => {
+            if (!resizing) return;
+            setResizing(false);
+            setSidebarWidth(sidebarWidth, true);
+          }}
           onDoubleClick={() => setSidebarWidth(SIDEBAR_DEFAULT, true)}
           onKeyDown={(e) => {
             const step = e.key === 'ArrowLeft' ? -16 : e.key === 'ArrowRight' ? 16 : 0;

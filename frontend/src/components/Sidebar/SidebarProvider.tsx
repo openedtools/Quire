@@ -247,7 +247,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const setSidebarWidth = (px: number, persist = false) => {
-    const width = clampSidebarWidth(px);
+    const width = clampSidebarWidth(px, typeof window === 'undefined' ? undefined : window.innerWidth);
     setSidebarWidthState(width);
     if (persist) {
       try {

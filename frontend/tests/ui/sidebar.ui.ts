@@ -120,3 +120,33 @@ test('holding a meeting over a closed folder opens it before the drop (PS1)', as
   await expect(people).toHaveAttribute('aria-expanded', 'true', { timeout: 2000 });
   await page.mouse.up();
 });
+
+test('Escape cancels a drag and nothing moves (PS1)', async ({ page }) => {
+  await open(page);
+  const source = (await meeting(page, 'Course design sync').boundingBox())!;
+  const target = (await folder(page, 'People').boundingBox())!;
+  await page.mouse.move(source.x + 20, source.y + source.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(target.x + 30, target.y + target.height / 2, { steps: 10 });
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  expect(await moves(page)).toEqual([]);
+  await expect(page).toHaveURL(/\/$/);
+});
+
+test('finishing a drag does not also open the meeting (PS1)', async ({ page }) => {
+  await open(page);
+  await meeting(page, 'Course design sync').dragTo(folder(page, 'People'));
+  await expect.poll(() => moves(page)).toHaveLength(1);
+  await expect(page).not.toHaveURL(/meeting-details/);
+});
+
+test('a plain click on the sidebar edge leaves the width alone (PS2)', async ({ page }) => {
+  await open(page);
+  const before = Math.round(await sidebarWidth(page));
+  const edge = (await page.getByRole('separator', { name: 'Resize sidebar' }).boundingBox())!;
+  await page.mouse.click(edge.x + edge.width - 1, edge.y + 200);
+  await page.waitForTimeout(200);
+  expect(Math.round(await sidebarWidth(page))).toBe(before);
+});
