@@ -132,7 +132,7 @@ mod tests {
         assert!(!is_on_this_computer(&LLMProvider::CustomOpenAI, Some("https://api.example.com/v1")));
         assert!(!is_on_this_computer(&LLMProvider::CustomOpenAI, Some("http://localhost.example.com/v1")));
         assert!(!is_on_this_computer(&LLMProvider::CustomOpenAI, None));
-        for provider in [LLMProvider::OpenAI, LLMProvider::Claude, LLMProvider::Groq, LLMProvider::OpenRouter] {
+        for provider in [LLMProvider::OpenAI, LLMProvider::Claude, LLMProvider::Groq, LLMProvider::OpenRouter, LLMProvider::Gemini] {
             assert!(!is_on_this_computer(&provider, Some("http://localhost")), "{provider:?}");
         }
     }

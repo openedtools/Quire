@@ -283,7 +283,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
 
   // Learn which providers have a saved key on mount
   useEffect(() => {
-    const providers = ['claude', 'groq', 'openai', 'openrouter'];
+    const providers = ['claude', 'gemini', 'groq', 'openai', 'openrouter'];
     Promise.all(providers.map((p) => invoke<boolean>('api_has_api_key', { provider: p }).catch(() => false)))
       .then((saved) => setProviderKeySaved(Object.fromEntries(providers.map((p, i) => [p, !!saved[i]]))))
       .catch(() => {});
@@ -332,6 +332,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     claude: ['claude-3-5-sonnet-latest'],
     groq: ['llama-3.3-70b-versatile'],
     openrouter: [],
+    gemini: ['gemini-2.5-flash-lite'],
     openai: ['gpt-4', 'gpt-4-turbo', 'gpt-3.5-turbo'],
     'builtin-ai': [],
     'custom-openai': [],

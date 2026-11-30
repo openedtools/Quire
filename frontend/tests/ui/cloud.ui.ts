@@ -73,3 +73,26 @@ test('an upgrade that kept cloud services on says so once, with one click to tur
   await page.getByRole('button', { name: 'Turn off' }).click();
   expect((await named(page, 'api_set_cloud_allowed')).at(-1)?.[1]).toEqual({ allowed: false });
 });
+
+async function providerOptions(page: Page) {
+  await page.getByRole('tab', { name: 'Models' }).click();
+  await page.waitForTimeout(500);
+  await page.getByRole('combobox').filter({ hasText: /Built-in AI|Ollama|Claude|OpenAI|Gemini|Groq|OpenRouter|Custom/ }).first().click();
+  return page.getByRole('option', { name: /Gemini: sends the transcript to Google/ });
+}
+
+test('Gemini is a cloud provider: listed, but not selectable while cloud services are off (Q1)', async ({ page }) => {
+  await open(page, '/settings', { allowed: false, notice: null });
+  const gemini = await providerOptions(page);
+  await expect(gemini).toBeVisible();
+  await expect(gemini).toHaveAttribute('aria-disabled', 'true');
+});
+
+test('with cloud services on, Gemini can be chosen and asks for a key (Q1)', async ({ page }) => {
+  await open(page, '/settings', { allowed: true, notice: null });
+  const gemini = await providerOptions(page);
+  await gemini.click();
+  await expect(page.getByRole('combobox').filter({ hasText: /^Gemini/ }).first()).toBeVisible();
+  await expect(page.getByText(/gemini-2\.5-flash-lite/).first()).toBeVisible();
+  await expect(page.getByLabel(/API key/i).first()).toBeVisible();
+});

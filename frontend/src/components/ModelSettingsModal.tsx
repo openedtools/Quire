@@ -31,7 +31,7 @@ import { cn, isOllamaNotInstalledError } from '@/lib/utils';
 import { toast } from 'sonner';
 
 export interface ModelConfig {
-  provider: 'ollama' | 'groq' | 'claude' | 'openai' | 'openrouter' | 'builtin-ai' | 'custom-openai';
+  provider: 'ollama' | 'groq' | 'claude' | 'openai' | 'openrouter' | 'gemini' | 'builtin-ai' | 'custom-openai';
   model: string;
   whisperModel: string;
   apiKey?: string | null;
@@ -93,6 +93,8 @@ const CLAUDE_FALLBACK_MODELS = [
   'claude-opus-4-5-20251101',
   'claude-3-5-sonnet-latest',
 ];
+
+const GEMINI_FALLBACK_MODELS = ['gemini-2.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.5-flash-lite'];
 
 const GROQ_FALLBACK_MODELS = [
   'llama-3.3-70b-versatile',
@@ -168,6 +170,8 @@ export function ModelSettingsModal({
   const [openaiModels, setOpenaiModels] = useState<string[]>([]);
   const [claudeModels, setClaudeModels] = useState<string[]>([]);
   const [groqModels, setGroqModels] = useState<string[]>([]);
+  const [geminiModels, setGeminiModels] = useState<string[]>([]);
+  const [isLoadingGemini, setIsLoadingGemini] = useState<boolean>(false);
   const [isLoadingOpenAI, setIsLoadingOpenAI] = useState<boolean>(false);
   const [isLoadingClaude, setIsLoadingClaude] = useState<boolean>(false);
   const [isLoadingGroq, setIsLoadingGroq] = useState<boolean>(false);
@@ -227,6 +231,7 @@ export function ModelSettingsModal({
     groq: groqModels.length > 0 ? groqModels : GROQ_FALLBACK_MODELS,
     openai: openaiModels.length > 0 ? openaiModels : OPENAI_FALLBACK_MODELS,
     openrouter: openRouterModels.map((m) => m.id),
+    gemini: geminiModels.length > 0 ? geminiModels : GEMINI_FALLBACK_MODELS,
     'builtin-ai': builtinAiModels.map((m) => m.name),
     'custom-openai': customOpenAIModel ? [customOpenAIModel] : [], // User specifies model manually
   };
@@ -235,7 +240,8 @@ export function ModelSettingsModal({
     modelConfig.provider === 'claude' ||
     modelConfig.provider === 'groq' ||
     modelConfig.provider === 'openai' ||
-    modelConfig.provider === 'openrouter';
+    modelConfig.provider === 'openrouter' ||
+    modelConfig.provider === 'gemini';
 
   // Check if Ollama endpoint has changed but models haven't been fetched yet
   const ollamaEndpointChanged = modelConfig.provider === 'ollama' &&
@@ -551,6 +557,25 @@ export function ModelSettingsModal({
     }
   };
 
+  // Fetch Gemini models (plan Q1); no typed key: the core uses the saved one
+  const loadGeminiModels = async (key: string | null) => {
+    setIsLoadingGemini(true);
+    try {
+      const data = (await invoke('get_gemini_models', { apiKey: key?.trim() || null })) as { id: string }[];
+      setGeminiModels(data.map((m) => m.id));
+    } catch {
+      setGeminiModels([]);
+    } finally {
+      setIsLoadingGemini(false);
+    }
+  };
+
+  useEffect(() => {
+    if (modelConfig.provider === 'gemini' && (apiKey.trim() || hasSavedKey)) {
+      loadGeminiModels(apiKey);
+    }
+  }, [modelConfig.provider, apiKey, hasSavedKey]);
+
   // Auto-fetch OpenAI models when provider is openai and we have an API key
   useEffect(() => {
     if (modelConfig.provider === 'openai' && (apiKey.trim() || hasSavedKey)) {
@@ -586,7 +611,7 @@ export function ModelSettingsModal({
     if (cachedModel && providerModels.includes(cachedModel)) {
       setModelConfig((prev: ModelConfig) => ({ ...prev, model: cachedModel }));
     }
-  }, [models, openRouterModels, builtinAiModels, openaiModels, claudeModels, groqModels, modelConfig.provider]);
+  }, [models, openRouterModels, builtinAiModels, openaiModels, claudeModels, groqModels, geminiModels, modelConfig.provider]);
 
   const handleSave = async () => {
     // For custom-openai provider, save the custom config first
@@ -858,6 +883,7 @@ export function ModelSettingsModal({
                 <SelectItem value="custom-openai">Custom Server (OpenAI)</SelectItem>
                 {[
                   ['claude', 'Claude', 'Anthropic'],
+                  ['gemini', 'Gemini', 'Google'],
                   ['groq', 'Groq', 'Groq'],
                   ['openai', 'OpenAI', 'OpenAI'],
                   ['openrouter', 'OpenRouter', 'OpenRouter'],
@@ -891,7 +917,8 @@ export function ModelSettingsModal({
                       {(modelConfig.provider === 'openrouter' && isLoadingOpenRouter) ||
                        (modelConfig.provider === 'openai' && isLoadingOpenAI) ||
                        (modelConfig.provider === 'claude' && isLoadingClaude) ||
-                       (modelConfig.provider === 'groq' && isLoadingGroq) ? (
+                       (modelConfig.provider === 'groq' && isLoadingGroq) ||
+                       (modelConfig.provider === 'gemini' && isLoadingGemini) ? (
                         <div className="py-6 text-center text-sm text-muted-foreground">
                           <RefreshCw className="mx-auto h-4 w-4 animate-spin mb-2" />
                           Loading models...
@@ -1078,9 +1105,10 @@ export function ModelSettingsModal({
 
         {requiresApiKey && (
           <div>
-            <Label>API Key</Label>
+            <Label htmlFor="provider-api-key">API Key</Label>
             <div className="relative mt-1">
               <Input
+                id="provider-api-key"
                 type={showApiKey ? 'text' : 'password'}
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}

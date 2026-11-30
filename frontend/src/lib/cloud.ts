@@ -7,7 +7,7 @@ export interface CloudStatus {
 }
 
 /** Providers that always send the transcript to another company (spec F-MOD-4, F-MOD-5). */
-export const CLOUD_PROVIDERS = ['claude', 'groq', 'openai', 'openrouter'] as const;
+export const CLOUD_PROVIDERS = ['claude', 'gemini', 'groq', 'openai', 'openrouter'] as const;
 
 export const isCloudProvider = (provider: string) => (CLOUD_PROVIDERS as readonly string[]).includes(provider);
 
