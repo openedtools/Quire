@@ -698,6 +698,13 @@ Status: approved by the owner on 2026-11-30 at the plan gate, PQ1 to PQ3 as reco
 * The Vulkan cross-build may not work from the Mac (see PQ3). Even when it does, the speed gain depends on the PC's graphics and needs a check on the real PC.
 * Turning the cloud switch on sends transcripts or audio off this computer, which is the trade-off the owner accepted for speed; it stays a per-provider, opt-in choice.
 
+### Phase Q deviations (2026-11-30)
+* **Q3 Soniox set aside by the owner.** After Q1 and Q2, the owner asked why live cloud transcription was needed when cheap cloud summaries now work and the app already labels speakers. The answer: the summary models read text only, and transcription is already local and free; Soniox would add better speaker labels and accuracy at $0.12 an hour. The owner chose to skip it for now, so no code sends audio anywhere and F-MOD-3 is unchanged.
+* **Q2 the cheapest models are always offered.** The built-in model lists for OpenAI and Claude predate the cheapest models, so the priced models are listed first (cheapest first) whatever the provider returns.
+* **Q4 cross-built on the Mac after all.** llama.cpp's Vulkan build needs only the headers, the shader compiler and an import library for Windows' Vulkan loader; the first two come from Homebrew and the third is generated with llvm-dlltool (`frontend/scripts/vulkan-sdk-for-xwin.sh`). The graphics-card engine imports only three Vulkan functions directly, all present in every Windows Vulkan loader, and looks up the rest at run time. It is added to the installer through the cross-build's config override, so the PC's own build (`build_installer_windows.bat`) is unchanged and still makes a processor-only installer.
+* **Q4 model guide.** A Windows PC with an NVIDIA card now gets Qwen 3.5 4B (16 GB or more) or 2B, with "Use Test speed to check", instead of the advice to install Ollama or LM Studio. Other graphics cards are not detected by the guide but are still used by the engine when Vulkan finds them.
+* **Not verified on a real PC yet.** The graphics-card engine has only been built and inspected on the Mac; whether it starts, how much faster it is, and the fallback on a PC without a Vulkan driver need a check on Windows.
+
 ## Deviations from this plan (recorded as the work proceeds)
 
 | WP | Plan said | What was done | Why |

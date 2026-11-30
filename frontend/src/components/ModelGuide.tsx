@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 
 interface ModelGuideData {
-  machine: { appleSilicon: boolean; memoryGb: number; cores: number; nvidia: boolean };
+  machine: { appleSilicon: boolean; memoryGb: number; cores: number; nvidia: boolean; windows?: boolean };
   recommendation: { model: string; label: string; reason: string; otherOption: string | null };
 }
 
@@ -52,7 +52,14 @@ export function ModelGuide() {
 
   if (!guide) return null;
   const { machine, recommendation } = guide;
-  const graphics = machine.appleSilicon ? 'Apple Silicon' : machine.nvidia ? 'an NVIDIA graphics card' : 'no graphics card Quire can use';
+  // On Windows the built-in engine tries any graphics card through Vulkan (plan Q4)
+  const graphics = machine.appleSilicon
+    ? 'Apple Silicon'
+    : machine.nvidia
+      ? 'an NVIDIA graphics card'
+      : machine.windows
+        ? 'no NVIDIA graphics card found (another graphics card is used if it can be)'
+        : 'no graphics card Quire can use';
   return (
     <section aria-labelledby="model-guide" className="mt-4 space-y-3 rounded-card border border-line bg-surface p-4">
       <h3 id="model-guide" className="font-medium text-ink">Which model suits this computer</h3>

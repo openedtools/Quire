@@ -113,6 +113,8 @@ Priority: M = must for this spec, S = should (deferrable at the gate), C = could
 6. **F-MOD-6 (M)** API keys move from plaintext database columns to Windows Credential Manager. All nine API key columns in `settings` and `transcript_settings` (Anthropic, Deepgram, ElevenLabs, Gemini, Groq, Ollama, OpenRouter, OpenAI, Whisper API) and the key inside the CustomOpenAI config JSON are migrated on first launch and then cleared from the database. If the credential store is unavailable the app says so and does not fall back to plaintext.
 7. **F-MOD-7 (M)** The Ollama and CustomOpenAI endpoints default to localhost. Saving a non-local host asks for confirmation, because the transcript then crosses the network.
 8. **F-MOD-8 (S)** Model downloads verify a SHA-256 from an in-repository manifest (`models.json`), as the speaker model and ffmpeg already do. A mismatch deletes the file and refuses to load it.
+9. **F-MOD-9 (S)** A cost guide under the summary model picker: for each cloud provider with prices on file, the rough cost of an hour-long meeting, the cheapest model (marked and always offered), the date the prices were checked and a link to the provider's price page. Prices live in a config file, not in code. Gemini always shows that Google may use free-tier content to improve its products.
+10. **F-MOD-10 (S)** On Windows the built-in summary engine uses the graphics card through Vulkan and falls back to the processor engine for the rest of the session when it does not start or stops during a request.
 
 ### 2.8 Shared vault and sync (F-SYNC)
 1. **F-SYNC-1 (M)** A Sync screen. Nothing is written anywhere until the user chooses a vault folder and confirms. On Windows the screen offers the iCloud Drive folder if it exists (`%USERPROFILE%\iCloudDrive`).
@@ -410,6 +412,8 @@ All checks are run in Stage 4 and their output is pasted into the pull request. 
 | AC-MOD-4 | Cloud switch rules | Tests | Turning the switch on shows the confirmation naming what is sent; an upgrade with a configured cloud provider starts on with a notice and a fresh install starts off; with the credential store unavailable the app refuses to save a key and writes no plaintext |
 | AC-MOD-5 | Download manifest | Test with a corrupted download | A hash mismatch deletes the file and refuses to load it |
 | AC-MOD-6 | API transcription | Test and review | Each provider is labelled "Sends audio to ..." and unavailable with the switch off; providers that fail end to end are hidden |
+| AC-MOD-7 | Cost guide | Unit and UI tests | Each priced provider has a date, a price page and one cheapest model; the guide names the cost of an hour-long meeting, the cheapest model and the date; Gemini shows the free-tier note |
+| AC-MOD-8 | Graphics card on Windows | Tests and a check on a real PC | The graphics-card engine is chosen until it fails, then the processor engine; the Windows installer contains both; on a PC the card is used and summaries are faster, and on a PC without a Vulkan driver summaries still work |
 | AC-SYNC-8 | Sync screen | UI and filesystem tests | No file is written before the folder is chosen and confirmed; the disclosure shows before the first write; audio sync is off by default; Off and transcript-only recordings are never uploaded with audio sync on; turning sync off leaves files and stops writes; removing the app's vault files needs a separate confirmation |
 | AC-SYNC-9 | Never synced | Test over an exported vault | No voiceprint, key, model file or setting appears in any file |
 | AC-HK-5 | Dead code and updater | `rg` and build | Listed dead files are gone and the build passes; the updater plugin, dialog, About and tray entries are removed or disabled; no network call to the updater endpoint |
@@ -487,6 +491,8 @@ Every requirement maps to at least one criterion. `scripts/check-traceability.mj
 | F-MOD-6 | AC-MOD-2, AC-MOD-4 |
 | F-MOD-7 | AC-MOD-3 |
 | F-MOD-8 | AC-MOD-5 |
+| F-MOD-9 | AC-MOD-7 |
+| F-MOD-10 | AC-MOD-8 |
 | F-SYNC-1, F-SYNC-2, F-SYNC-3, F-SYNC-9 | AC-SYNC-8 |
 | F-SYNC-4 | AC-SYNC-1 |
 | F-SYNC-5 | AC-SYNC-2, AC-SYNC-3, AC-SYNC-4, AC-SYNC-6, AC-SYNC-7 |
@@ -686,3 +692,13 @@ With Phase C in `plan.md`:
 * F-MOD-3 and AC-MOD-6: API transcription is removed, not verified, because no code sends audio to any provider (D8).
 * F-MOD-8: the manifest covers the speaker model and Parakeet too; models already downloaded are checked once. The build's ffmpeg download is pinned on every platform and no longer comes from the upstream company (PC5).
 * F-MOD-1: the language list moves into `models.json`.
+
+## 18. Amendments for Phase Q (accepted 2026-11-30)
+
+With Phase Q in `plan.md`:
+* F-MOD-4: Gemini joins the cloud providers for summaries and Ask, through Google's OpenAI-compatible endpoint, behind the cloud switch, with its key in the credential store. The Gemini key column cleared in Phase C stays cleared; a Gemini key typed now goes straight to the credential store.
+* F-MOD-9 (S, new): under the summary model picker, each cloud provider with prices on file shows the rough cost of an hour-long meeting, the cheapest model (marked in the list and always offered), the date the prices were checked and a link to the provider's price page. Prices live in `frontend/src/config/cloud-prices.json`, not in code. Gemini always shows that Google may use free-tier content to improve its products. Checked by `tests/lib/cloud-prices.test.ts` and `tests/ui/cloud.ui.ts` (AC-MOD-7).
+* F-MOD-10 (S, new): on Windows the built-in summary engine uses the graphics card through Vulkan (`llama-gpu-helper.exe`), and falls back to the processor engine for the rest of the session when it does not start or stops during a request. The model guide recommends a built-in model for a Windows PC with an NVIDIA card instead of pointing to Ollama or LM Studio. Checked by the sidecar and model guide tests (AC-MOD-8); the speed gain needs a check on a real PC.
+* F-MOD-3 and AC-MOD-6 are unchanged: live transcription with Soniox was planned (PQ2) and set aside by the owner on 2026-11-30, so no code sends audio anywhere.
+* NF-1: the network inventory gains one call site, the Gemini model list, behind the cloud switch. Gemini summaries and Ask go through the existing tagged chat call site.
+

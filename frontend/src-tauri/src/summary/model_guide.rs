@@ -12,9 +12,11 @@ pub struct MachineProfile {
     pub apple_silicon: bool,
     pub memory_gb: u32,
     pub cores: u32,
-    /// An NVIDIA graphics card, which Ollama and LM Studio can use (the built-in engine cannot
-    /// on Windows)
+    /// An NVIDIA graphics card. On Windows the built-in engine uses it through Vulkan (plan Q4);
+    /// elsewhere only Ollama and LM Studio can.
     pub nvidia: bool,
+    /// Windows, where the built-in engine has a graphics-card build (plan Q4)
+    pub windows: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -41,6 +43,15 @@ pub fn recommend(p: &MachineProfile) -> Recommendation {
             16.. => pick("qwen3.5:4b", "Qwen 3.5 4B (High Quality)", format!("This Mac has Apple Silicon and {gb} GB of memory, enough for the best built-in model."), None),
             8..=15 => pick("qwen3.5:2b", "Qwen 3.5 2B (Balanced)", format!("This Mac has Apple Silicon and {gb} GB of memory: the balanced model leaves room for recording."), None),
             _ => pick("gemma3:1b", "Gemma 3 1B (Fast)", format!("This Mac has {gb} GB of memory: the smallest model keeps it responsive."), None),
+        };
+    }
+    if p.windows && p.nvidia {
+        // The graphics-card engine (plan Q4) falls back to the processor when it cannot start,
+        // so the speed test is the check
+        return if gb >= 16 {
+            pick("qwen3.5:4b", "Qwen 3.5 4B (High Quality)", format!("This PC has an NVIDIA graphics card, which the built-in engine uses, and {gb} GB of memory: enough for the best built-in model. Use Test speed to check."), None)
+        } else {
+            pick("qwen3.5:2b", "Qwen 3.5 2B (Balanced)", format!("This PC has an NVIDIA graphics card, which the built-in engine uses, and {gb} GB of memory: the balanced model leaves room for recording. Use Test speed to check."), None)
         };
     }
     let other = p.nvidia.then(|| {
@@ -81,6 +92,7 @@ pub fn detect() -> MachineProfile {
         memory_gb: ((system.total_memory() as f64) / 1_073_741_824.0).round() as u32,
         cores: std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(4),
         nvidia: has_nvidia(),
+        windows: cfg!(windows),
     }
 }
 
@@ -163,7 +175,11 @@ mod tests {
     use super::*;
 
     fn machine(apple_silicon: bool, memory_gb: u32, cores: u32, nvidia: bool) -> MachineProfile {
-        MachineProfile { apple_silicon, memory_gb, cores, nvidia }
+        MachineProfile { apple_silicon, memory_gb, cores, nvidia, windows: false }
+    }
+
+    fn windows_pc(memory_gb: u32, nvidia: bool) -> MachineProfile {
+        MachineProfile { apple_silicon: false, memory_gb, cores: 8, nvidia, windows: true }
     }
 
     #[test]
@@ -184,7 +200,18 @@ mod tests {
     }
 
     #[test]
-    fn an_nvidia_card_points_to_ollama_or_lm_studio() {
+    fn a_windows_pc_with_an_nvidia_card_uses_the_built_in_engine_on_the_card() {
+        let r = recommend(&windows_pc(16, true));
+        assert_eq!(r.model, "qwen3.5:4b");
+        assert!(r.reason.contains("graphics card") && r.reason.contains("Test speed"));
+        assert_eq!(r.other_option, None);
+        assert_eq!(recommend(&windows_pc(8, true)).model, "qwen3.5:2b");
+        // Without a known card the processor advice stays
+        assert!(recommend(&windows_pc(16, false)).reason.contains("processor"));
+    }
+
+    #[test]
+    fn an_nvidia_card_off_windows_points_to_ollama_or_lm_studio() {
         let r = recommend(&machine(false, 16, 12, true));
         assert!(r.other_option.as_deref().is_some_and(|t| t.contains("Ollama") && t.contains("LM Studio")));
         assert_eq!(recommend(&machine(false, 16, 12, false)).other_option, None);
@@ -192,7 +219,7 @@ mod tests {
 
     #[test]
     fn every_recommended_model_is_a_built_in_one() {
-        for m in [machine(true, 32, 10, false), machine(true, 8, 8, false), machine(true, 4, 4, false), machine(false, 16, 8, true), machine(false, 8, 4, false)] {
+        for m in [machine(true, 32, 10, false), machine(true, 8, 8, false), machine(true, 4, 4, false), machine(false, 16, 8, true), machine(false, 8, 4, false), windows_pc(16, true), windows_pc(8, true)] {
             let r = recommend(&m);
             let built_in = crate::summary::summary_engine::models::get_model_by_name(&r.model).expect("a built-in model");
             assert_eq!(built_in.display_name, r.label);
