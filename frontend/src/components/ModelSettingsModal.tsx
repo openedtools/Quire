@@ -18,6 +18,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Switch } from '@/components/ui/switch';
 import { Eye, EyeOff, RefreshCw, CheckCircle2, XCircle, ChevronDown, ChevronUp, Download, ExternalLink, Check, ChevronsUpDown } from 'lucide-react';
 import { cloudStatus, saveWithRemoteConfirmation } from '@/lib/cloud';
+import { cheapestModel, costLine, providerPrices } from '@/lib/cloudPrices';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
   Command,
@@ -102,6 +103,15 @@ const GROQ_FALLBACK_MODELS = [
   'mixtral-8x7b-32768',
   'gemma2-9b-it',
 ];
+
+/** The priced models first, cheapest first, so the cheapest choice is always in the list (plan Q2). */
+function withPricedModels(provider: string, models: string[]): string[] {
+  const priced = [...(providerPrices(provider)?.models ?? [])].map((m) => m.id);
+  const cheapest = cheapestModel(provider)?.id;
+  const ordered = cheapest ? [cheapest, ...priced.filter((id) => id !== cheapest)] : priced;
+  const rest = models.filter((m) => !ordered.includes(m));
+  return [...ordered, ...rest];
+}
 
 interface ModelSettingsModalProps {
   modelConfig: ModelConfig;
@@ -227,11 +237,11 @@ export function ModelSettingsModal({
 
   const modelOptions: Record<string, string[]> = {
     ollama: models.map((model) => model.name),
-    claude: claudeModels.length > 0 ? claudeModels : CLAUDE_FALLBACK_MODELS,
+    claude: withPricedModels('claude', claudeModels.length > 0 ? claudeModels : CLAUDE_FALLBACK_MODELS),
     groq: groqModels.length > 0 ? groqModels : GROQ_FALLBACK_MODELS,
-    openai: openaiModels.length > 0 ? openaiModels : OPENAI_FALLBACK_MODELS,
+    openai: withPricedModels('openai', openaiModels.length > 0 ? openaiModels : OPENAI_FALLBACK_MODELS),
     openrouter: openRouterModels.map((m) => m.id),
-    gemini: geminiModels.length > 0 ? geminiModels : GEMINI_FALLBACK_MODELS,
+    gemini: withPricedModels('gemini', geminiModels.length > 0 ? geminiModels : GEMINI_FALLBACK_MODELS),
     'builtin-ai': builtinAiModels.map((m) => m.name),
     'custom-openai': customOpenAIModel ? [customOpenAIModel] : [], // User specifies model manually
   };
@@ -943,6 +953,9 @@ export function ModelSettingsModal({
                                   )}
                                 />
                                 <span className="truncate">{model}</span>
+                                {cheapestModel(modelConfig.provider)?.id === model && (
+                                  <span className="ml-auto pl-2 text-xs text-ink-muted">cheapest</span>
+                                )}
                               </CommandItem>
                             ))}
                           </CommandGroup>
@@ -954,6 +967,7 @@ export function ModelSettingsModal({
               </Popover>
             )}
           </div>
+          <CloudCostGuide provider={modelConfig.provider} model={modelConfig.model} />
         </div>
 
         {/* Custom OpenAI Configuration Section */}
@@ -1430,6 +1444,28 @@ export function ModelSettingsModal({
           Save
         </Button>
       </div>
+    </div>
+  );
+}
+
+/** Rough cost of an hour-long meeting, the cheapest choice and where the prices came from (plan Q2). */
+function CloudCostGuide({ provider, model }: { provider: string; model: string }) {
+  const prices = providerPrices(provider);
+  const line = costLine(provider, model || '');
+  if (!prices || !line) return null;
+  return (
+    <div className="mt-2 space-y-1 text-xs text-ink-muted" data-testid="cloud-cost-guide">
+      <p>
+        {line}{' '}
+        <button
+          type="button"
+          onClick={() => invoke('open_external_url', { url: prices.pricesUrl }).catch(() => {})}
+          className="inline-flex min-h-6 items-center gap-1 text-accent-strong underline underline-offset-2"
+        >
+          {prices.company}&apos;s prices
+        </button>
+      </p>
+      {prices.freeTierNote && <p>{prices.freeTierNote}</p>}
     </div>
   );
 }

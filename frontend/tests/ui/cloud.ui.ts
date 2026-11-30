@@ -96,3 +96,22 @@ test('with cloud services on, Gemini can be chosen and asks for a key (Q1)', asy
   await expect(page.getByText(/gemini-2\.5-flash-lite/).first()).toBeVisible();
   await expect(page.getByLabel(/API key/i).first()).toBeVisible();
 });
+
+test('the cost guide shows the cost of an hour-long meeting, the cheapest model, the date and the free-tier note (Q2)', async ({ page }) => {
+  await open(page, '/settings', { allowed: true, notice: null });
+  await (await providerOptions(page)).click();
+  const guide = page.getByTestId('cloud-cost-guide');
+  await expect(guide).toContainText('About $0.002 for an hour-long meeting, the cheapest here. Prices checked 30 November 2026.');
+  await expect(guide).toContainText("On Google's free tier, Google may use what you send to improve its products.");
+  await guide.getByRole('button', { name: "Google's prices" }).click();
+  expect((await named(page, 'open_external_url')).at(-1)?.[1]).toEqual({ url: 'https://aistudio.google.com/docs/pricing' });
+  await page.screenshot({ path: path.join(__dirname, 'screenshots', `50-cost-guide-${test.info().project.name}.png`) });
+
+  await page.getByRole('combobox').filter({ hasText: /^Gemini/ }).first().click();
+  await page.getByRole('option', { name: /OpenAI: sends the transcript to OpenAI/ }).click();
+  await expect(guide).toContainText('the cheapest here');
+  await page.getByRole('combobox', { name: /gpt-5-nano/ }).or(page.getByRole('combobox').filter({ hasText: 'gpt-5-nano' })).first().click();
+  await expect(page.getByRole('option', { name: /gpt-5-nano.*cheapest/ })).toBeVisible();
+  await page.getByRole('option', { name: /^gpt-5-mini/ }).click();
+  await expect(guide).toContainText('About $0.005 for an hour-long meeting. Cheapest here: gpt-5-nano, about $0.001.');
+});
