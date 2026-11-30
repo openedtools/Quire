@@ -1,37 +1,16 @@
 'use client';
 
-import { BRAND } from '@/lib/brand.generated';
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { FileText, Sparkles } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-const STORAGE_KEY = `${BRAND.slug}.meetingDetails.transcriptPaneRatio`;
+import { HideTranscriptContext, ShowTranscriptTab, SplitSeparator, useSplitLayout } from './useSplitLayout';
+
 const DEFAULT_RATIO = 0.3;
-const MIN_RATIO = 0.3;
-const MAX_RATIO = 0.5;
 
 const TABS = [
   { value: 'transcript' as const, label: 'Transcript', icon: FileText },
   { value: 'summary' as const, label: 'Summary', icon: Sparkles },
 ];
-
-function readStoredRatio(): number {
-  if (typeof window === 'undefined') return DEFAULT_RATIO;
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    const n = raw == null ? NaN : Number(raw);
-    return Number.isFinite(n) && n >= MIN_RATIO && n <= MAX_RATIO ? n : DEFAULT_RATIO;
-  } catch {
-    return DEFAULT_RATIO;
-  }
-}
-
-function writeStoredRatio(value: number): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, String(value));
-  } catch {
-    // Layout persistence is optional.
-  }
-}
 
 export type MeetingDetailsTab = 'transcript' | 'summary';
 
@@ -42,21 +21,18 @@ interface MeetingDetailsSplitViewProps {
   onTabChange: (tab: MeetingDetailsTab) => void;
 }
 
+/**
+ * A saved meeting: transcript on the left, notes and summary on the right, with a divider that
+ * moves from 20 % to 80 % and a Hide transcript button (plan PP1). Narrow windows show tabs.
+ */
 export function MeetingDetailsSplitView({
   transcript,
   summary,
   activeTab,
   onTabChange,
 }: MeetingDetailsSplitViewProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [ratio, setRatio] = useState(DEFAULT_RATIO);
+  const layout = useSplitLayout('meetingDetails', DEFAULT_RATIO);
   const [isDesktop, setIsDesktop] = useState(true);
-  const dragging = useRef(false);
-  const clampRatio = (value: number) => Math.min(MAX_RATIO, Math.max(MIN_RATIO, value));
-
-  useEffect(() => {
-    setRatio(readStoredRatio());
-  }, []);
 
   useEffect(() => {
     const mediaQuery = window.matchMedia('(min-width: 768px)');
@@ -66,41 +42,7 @@ export function MeetingDetailsSplitView({
     return () => mediaQuery.removeEventListener('change', updateLayout);
   }, []);
 
-  const onPointerDown = useCallback((event: React.PointerEvent) => {
-    event.preventDefault();
-    dragging.current = true;
-    event.currentTarget.setPointerCapture(event.pointerId);
-  }, []);
-
-  const onPointerMove = useCallback((event: React.PointerEvent) => {
-    if (!dragging.current || !containerRef.current) return;
-    const rect = containerRef.current.getBoundingClientRect();
-    setRatio(clampRatio((event.clientX - rect.left) / rect.width));
-  }, []);
-
-  const onPointerUp = useCallback(() => {
-    if (!dragging.current) return;
-    dragging.current = false;
-    setRatio((current) => {
-      writeStoredRatio(current);
-      return current;
-    });
-  }, []);
-
-  const onSeparatorKeyDown = useCallback((event: React.KeyboardEvent) => {
-    const current = ratio;
-    const next =
-      event.key === 'ArrowLeft' ? clampRatio(current - 0.05) :
-      event.key === 'ArrowRight' ? clampRatio(current + 0.05) :
-      event.key === 'Home' ? MIN_RATIO :
-      event.key === 'End' ? MAX_RATIO :
-      null;
-    if (next === null) return;
-    event.preventDefault();
-    setRatio(next);
-    writeStoredRatio(next);
-  }, [ratio]);
-
+  const hidden = isDesktop && layout.hidden;
   const transcriptPanelProps = isDesktop
     ? { role: 'region' as const, 'aria-label': 'Transcript', tabIndex: -1 }
     : {};
@@ -132,36 +74,26 @@ export function MeetingDetailsSplitView({
         </TabsList>
       </div>
       <div
-        ref={containerRef}
+        ref={layout.containerRef}
+        data-testid="meeting-split"
         className="flex flex-1 min-h-0 min-w-0 flex-col md:flex-row"
-        style={{ '--transcript-pane-width': `${ratio * 100}%` } as CSSProperties}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
+        style={{ '--transcript-pane-width': `${layout.ratio * 100}%` } as CSSProperties}
+        {...layout.containerProps}
       >
-        <TabsContent
-          value="transcript"
-          forceMount
-          className="mt-0 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden data-[state=inactive]:hidden md:w-[var(--transcript-pane-width)] md:flex-none md:data-[state=inactive]:flex"
-          {...transcriptPanelProps}
-        >
-          {transcript}
-        </TabsContent>
-        <div
-          role="separator"
-          aria-orientation="vertical"
-          aria-valuenow={Math.round(ratio * 100)}
-          aria-valuemin={Math.round(MIN_RATIO * 100)}
-          aria-valuemax={Math.round(MAX_RATIO * 100)}
-          aria-valuetext={`Transcript panel ${Math.round(ratio * 100)} percent`}
-          aria-label="Resize transcript and summary"
-          tabIndex={0}
-          className="group relative z-10 -mx-2 hidden w-6 flex-shrink-0 cursor-col-resize items-stretch justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset md:flex"
-          onPointerDown={onPointerDown}
-          onKeyDown={onSeparatorKeyDown}
-        >
-          <div className="h-full w-px bg-surface-hover transition-[width,background-color] duration-150 ease-out group-hover:w-1 group-hover:bg-accent group-active:w-1 group-active:bg-accent-strong" />
-        </div>
+        {hidden && <ShowTranscriptTab onShow={() => layout.setHidden(false)} />}
+        <HideTranscriptContext.Provider value={isDesktop ? () => layout.setHidden(true) : null}>
+          <TabsContent
+            value="transcript"
+            forceMount
+            className={`mt-0 min-h-0 min-w-0 flex-1 flex-col overflow-hidden data-[state=inactive]:hidden md:w-[var(--transcript-pane-width)] md:flex-none ${hidden ? '!hidden' : 'flex md:data-[state=inactive]:flex'}`}
+            {...transcriptPanelProps}
+          >
+            {transcript}
+          </TabsContent>
+        </HideTranscriptContext.Provider>
+        {!hidden && (
+          <SplitSeparator ratio={layout.ratio} className="hidden md:flex" {...layout.separatorProps} />
+        )}
         <TabsContent
           value="summary"
           forceMount

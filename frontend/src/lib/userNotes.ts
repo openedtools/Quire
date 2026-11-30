@@ -4,7 +4,9 @@
  * notes live in the crash-recovery store under the recording's session id and are moved into
  * SQLite when the meeting is saved or recovered.
  */
+import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { onNotesChanged } from '@/lib/meetingEvents';
 import { indexedDBService, type LiveNotes } from '@/services/indexedDBService';
 
 export interface UserNotes {
@@ -48,4 +50,20 @@ export async function attachLiveNotes(sessionId: string, meetingId: string, deps
   }
   await deps.deleteLiveNotes(sessionId);
   return live.markdown.trim().length > 0;
+}
+
+/** Whether a meeting has notes worth summarising, kept current as they are typed (plan PP3). */
+export function useHasNotes(meetingId: string | undefined): boolean {
+  const [hasNotes, setHasNotes] = useState(false);
+  useEffect(() => {
+    if (!meetingId) return;
+    let cancelled = false;
+    setHasNotes(false);
+    loadMeetingNotes(meetingId)
+      .then((n) => { if (!cancelled) setHasNotes(!!n?.body_markdown?.trim()); })
+      .catch(() => {});
+    const off = onNotesChanged((id, has) => { if (id === meetingId) setHasNotes(has); });
+    return () => { cancelled = true; off(); };
+  }, [meetingId]);
+  return hasNotes;
 }

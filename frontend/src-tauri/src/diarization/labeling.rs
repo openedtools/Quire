@@ -1,9 +1,21 @@
 //! Turn per-line voice embeddings into a speaker number for every transcript line.
 //!
-//! Only lines long enough to carry a reliable voice are clustered. Shorter lines join the nearest
-//! voice; lines too short to measure at all take the speaker of the line next to them.
+//! The recording's shared average voice is mostly removed first (`cluster::CENTERING`), so the
+//! room and microphone do not pull every voice together. Lines long enough to carry a reliable
+//! voice are clustered; the number of speakers comes from the similarity graph's eigenvalues
+//! (or the tree's biggest jump for small meetings). Then every measured line moves to its
+//! nearest voice until the voices stop changing. Lines too short to measure at all take the
+//! speaker of the line next to them. Remembered voices are averaged from the original,
+//! uncentred embeddings, so they stay comparable across meetings.
 
-use super::cluster::{average_linkage, cosine_distances, cosine_similarity, estimate_num_speakers, normalized};
+use super::cluster::{
+    average_linkage, cosine_distances, cosine_similarity, eigengap_num_speakers, estimate_num_speakers, normalized,
+    partially_centered, CENTERING, SINGLE_SPEAKER_TOP_DISTANCE,
+};
+
+/// At most this many refinement passes (each line moves to its nearest voice, voices are
+/// recomputed). Real meetings settle in a handful.
+const REFINE_PASSES: usize = 10;
 
 #[derive(Debug, Clone)]
 pub struct Options {
@@ -64,51 +76,72 @@ pub fn assign_speakers(lines: &[LineInput], opts: &Options) -> Labeling {
         return Labeling { labels: Vec::new(), num_speakers: 0, voices: Vec::new() };
     }
 
-    // Lines that can anchor a voice. If none are long enough, use whatever we could measure.
-    let mut anchors: Vec<usize> = (0..lines.len())
-        .filter(|&i| lines[i].embedding.is_some() && lines[i].duration >= opts.min_cluster_secs)
-        .collect();
-    if anchors.is_empty() {
-        anchors = (0..lines.len()).filter(|&i| lines[i].embedding.is_some()).collect();
-    }
-    if anchors.is_empty() {
+    // Measured lines, with the recording's shared voice mostly removed
+    let measured: Vec<usize> = (0..lines.len()).filter(|&i| lines[i].embedding.is_some()).collect();
+    if measured.is_empty() {
         // Nothing measurable: one speaker.
         return Labeling { labels: vec![0; lines.len()], num_speakers: 1, voices: vec![None] };
+    }
+    let raw: Vec<Vec<f32>> = measured.iter().map(|&i| lines[i].embedding.clone().unwrap()).collect();
+    let centered = partially_centered(&raw, CENTERING);
+    let mut embedding_of: Vec<Option<&Vec<f32>>> = vec![None; lines.len()];
+    for (&i, e) in measured.iter().zip(&centered) {
+        embedding_of[i] = Some(e);
+    }
+
+    // Lines that can anchor a voice. If none are long enough, use whatever we could measure.
+    let mut anchors: Vec<usize> = measured.iter().copied().filter(|&i| lines[i].duration >= opts.min_cluster_secs).collect();
+    if anchors.is_empty() {
+        anchors = measured.clone();
     }
     if anchors.len() > opts.max_cluster_items.max(2) {
         let step = anchors.len().div_ceil(opts.max_cluster_items.max(2));
         anchors = anchors.into_iter().step_by(step).collect();
     }
 
-    let embeddings: Vec<Vec<f32>> = anchors.iter().map(|&i| lines[i].embedding.clone().unwrap()).collect();
+    let embeddings: Vec<Vec<f32>> = anchors.iter().map(|&i| embedding_of[i].unwrap().clone()).collect();
     let tree = average_linkage(&cosine_distances(&embeddings), embeddings.len());
     let k = match opts.num_speakers {
         Some(k) => k.clamp(1, embeddings.len()),
-        None => estimate_num_speakers(&tree, opts.max_speakers),
+        None => {
+            // One voice or several is judged on the original voices: centring would make even a
+            // single speaker look spread out.
+            let raw_anchors: Vec<Vec<f32>> = anchors.iter().map(|&i| lines[i].embedding.clone().unwrap()).collect();
+            let raw_tree = average_linkage(&cosine_distances(&raw_anchors), raw_anchors.len());
+            let heights = raw_tree.heights();
+            if heights.last().map_or(true, |&top| top < SINGLE_SPEAKER_TOP_DISTANCE) {
+                1
+            } else {
+                eigengap_num_speakers(&embeddings, opts.max_speakers)
+                    .unwrap_or_else(|| estimate_num_speakers(&raw_tree, opts.max_speakers))
+            }
+        }
     };
     let anchor_labels = tree.labels_for_k(k);
     let k = anchor_labels.iter().max().map_or(1, |m| m + 1);
 
-    // One centroid per voice
+    // One starting voice per cluster, then refine over every measured line
     let dim = embeddings[0].len();
-    let mut centroids = vec![vec![0.0f32; dim]; k];
+    let mut sums = vec![vec![0.0f32; dim]; k];
     for (emb, &label) in embeddings.iter().zip(&anchor_labels) {
-        centroids[label].iter_mut().zip(emb).for_each(|(c, e)| *c += e);
+        sums[label].iter_mut().zip(emb).for_each(|(c, e)| *c += e);
     }
-    let centroids: Vec<Vec<f32>> = centroids.into_iter().map(normalized).collect();
+    let start: Vec<Vec<f32>> = sums.into_iter().map(normalized).collect();
+    let durations: Vec<f64> = measured.iter().map(|&i| lines[i].duration).collect();
+    let centroids = refine_centroids(&centered, &durations, start.clone(), opts.min_cluster_secs, REFINE_PASSES);
 
     let mut labels: Vec<Option<usize>> = vec![None; lines.len()];
-    for (&line, &label) in anchors.iter().zip(&anchor_labels) {
-        labels[line] = Some(label);
+    for (&i, e) in measured.iter().zip(&centered) {
+        labels[i] = Some(nearest(e, &centroids));
     }
-    // Shorter lines: nearest voice
-    for (i, line) in lines.iter().enumerate() {
-        if labels[i].is_none() {
-            if let Some(embedding) = &line.embedding {
-                labels[i] = (0..k).max_by(|&a, &b| {
-                    cosine_similarity(embedding, &centroids[a]).total_cmp(&cosine_similarity(embedding, &centroids[b]))
-                });
-            }
+    // A count the person asked for is kept: if refining left a speaker with no lines, the tree's
+    // own grouping (which always has k speakers) labels the anchors instead.
+    if opts.num_speakers.is_some() && (0..k).any(|c| !labels.contains(&Some(c))) {
+        for (&i, e) in measured.iter().zip(&centered) {
+            labels[i] = Some(nearest(e, &start));
+        }
+        for (&anchor, &label) in anchors.iter().zip(&anchor_labels) {
+            labels[anchor] = Some(label);
         }
     }
     // Unmeasurable lines: whoever was speaking just before, else just after
@@ -133,6 +166,43 @@ pub fn assign_speakers(lines: &[LineInput], opts: &Options) -> Labeling {
     let num_speakers = order.len().max(1);
     let voices = speaker_voices(lines, &labels, num_speakers, opts.min_cluster_secs);
     Labeling { num_speakers, labels, voices }
+}
+
+/// Index of the most similar centroid.
+fn nearest(embedding: &[f32], centroids: &[Vec<f32>]) -> usize {
+    (0..centroids.len())
+        .max_by(|&a, &b| cosine_similarity(embedding, &centroids[a]).total_cmp(&cosine_similarity(embedding, &centroids[b])))
+        .unwrap_or(0)
+}
+
+/// Move every point to its nearest centroid and recompute the centroids (from the points at
+/// least `min_secs` long where a voice has any), until nothing changes or `passes` runs out. A
+/// centroid that loses all its points stays where it was.
+fn refine_centroids(points: &[Vec<f32>], durations: &[f64], mut centroids: Vec<Vec<f32>>, min_secs: f64, passes: usize) -> Vec<Vec<f32>> {
+    let Some(dim) = points.first().map(Vec::len) else { return centroids };
+    for _ in 0..passes {
+        let assigned: Vec<usize> = points.iter().map(|p| nearest(p, &centroids)).collect();
+        let next: Vec<Vec<f32>> = (0..centroids.len())
+            .map(|c| {
+                let mine: Vec<usize> = (0..points.len()).filter(|&i| assigned[i] == c).collect();
+                let solid: Vec<usize> = mine.iter().copied().filter(|&i| durations[i] >= min_secs).collect();
+                let chosen = if solid.is_empty() { mine } else { solid };
+                if chosen.is_empty() {
+                    return centroids[c].clone();
+                }
+                let mut sum = vec![0.0f32; dim];
+                for &i in &chosen {
+                    sum.iter_mut().zip(&points[i]).for_each(|(acc, v)| *acc += v);
+                }
+                normalized(sum)
+            })
+            .collect();
+        if next == centroids {
+            break;
+        }
+        centroids = next;
+    }
+    centroids
 }
 
 /// Average the measured lines of each speaker, preferring lines long enough to be reliable.
@@ -193,6 +263,18 @@ mod tests {
     }
 
     const TURNS: [usize; 24] = [0, 1, 2, 0, 1, 1, 2, 0, 2, 1, 0, 0, 1, 2, 2, 0, 1, 0, 2, 1, 1, 0, 2, 0];
+
+    #[test]
+    fn a_requested_speaker_count_is_kept_even_when_two_voices_sound_alike() {
+        // Two clear voices, but the person says there were three: refinement must not merge
+        // the third back into the others.
+        let pattern: Vec<usize> = (0..40).map(|i| i % 2).collect();
+        let (lines, _) = conversation(&pattern, 0.2, 11, |_| 2.0);
+        let labeling = assign_speakers(&lines, &Options { num_speakers: Some(3), ..Options::default() });
+        assert_eq!(labeling.num_speakers, 3);
+        let distinct: std::collections::BTreeSet<usize> = labeling.labels.iter().copied().collect();
+        assert_eq!(distinct.len(), 3, "every requested speaker has lines: {:?}", labeling.labels);
+    }
 
     #[test]
     fn labels_are_numbered_by_first_appearance() {
@@ -319,5 +401,21 @@ mod tests {
             }
         }
         assert!(result.voices.iter().flatten().all(|(v, _)| v.iter().all(|x| x.is_finite())));
+    }
+
+    #[test]
+    fn refinement_pulls_a_misplaced_voice_back_to_its_own_lines() {
+        // Two voices; the first starting centroid sits halfway between them
+        let (lines, truth) = conversation(&[0, 1, 0, 1, 0, 1, 0, 1, 0, 1], 0.1, 12, |_| 2.0);
+        let points: Vec<Vec<f32>> = lines.iter().map(|l| l.embedding.clone().unwrap()).collect();
+        let durations: Vec<f64> = lines.iter().map(|l| l.duration).collect();
+        let halfway = normalized(points[0].iter().zip(&points[1]).map(|(a, b)| a + b).collect());
+        let start = vec![halfway, points[1].clone()];
+        let centroids = refine_centroids(&points, &durations, start, 1.0, 10);
+        let labels: Vec<usize> = points.iter().map(|p| nearest(p, &centroids)).collect();
+        assert_eq!(labels.iter().filter(|&&l| l == 0).count(), 5, "{labels:?}");
+        assert!(same_partition(&labels, &truth));
+        // Nothing to move: refinement leaves the centroids where they were
+        assert_eq!(refine_centroids(&points, &durations, centroids.clone(), 1.0, 10), centroids);
     }
 }

@@ -29,12 +29,19 @@ pub struct RecordingPreferences {
     /// Keep Parakeet loaded while the app is open, so recordings start transcribing at once (PL3)
     #[serde(default = "default_keep_speech_model_ready")]
     pub keep_speech_model_ready: bool,
+    /// "Show words as they are spoken": live previews of the line being spoken (PP6)
+    #[serde(default = "default_live_preview")]
+    pub live_preview: bool,
     #[cfg(target_os = "macos")]
     #[serde(default)]
     pub system_audio_backend: Option<String>,
 }
 
 fn default_auto_save() -> bool {
+    true
+}
+
+fn default_live_preview() -> bool {
     true
 }
 
@@ -56,6 +63,7 @@ impl Default for RecordingPreferences {
             preferred_system_device: None,
             transcript_only: false,
             keep_speech_model_ready: true,
+            live_preview: true,
             #[cfg(target_os = "macos")]
             system_audio_backend: Some("coreaudio".to_string()),
         }
@@ -606,6 +614,16 @@ mod tests {
         let off: super::RecordingPreferences =
             serde_json::from_str(r#"{"save_folder":"/tmp/r","keep_speech_model_ready":false}"#).unwrap();
         assert!(!off.keep_speech_model_ready);
+    }
+
+    #[test]
+    fn words_show_as_they_are_spoken_unless_turned_off() {
+        // Preferences saved before PP6 have no such field
+        let old: super::RecordingPreferences = serde_json::from_str(r#"{"save_folder":"/tmp/r"}"#).unwrap();
+        assert!(old.live_preview);
+        assert!(super::RecordingPreferences::default().live_preview);
+        let off: super::RecordingPreferences = serde_json::from_str(r#"{"save_folder":"/tmp/r","live_preview":false}"#).unwrap();
+        assert!(!off.live_preview);
     }
 
     #[test]

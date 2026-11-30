@@ -16,6 +16,7 @@ import { TranscriptSegmentData } from "@/types";
 import { SpeakerChip } from "./Speakers/SpeakerChip";
 import { onJumpToTime } from "@/lib/meetingEvents";
 import { segmentAtTime } from "@/lib/ask";
+import type { LivePreview } from '@/lib/livePreview';
 
 export interface VirtualizedTranscriptViewProps {
     /** Transcript segments to display */
@@ -30,6 +31,8 @@ export interface VirtualizedTranscriptViewProps {
     isStopping?: boolean;
     /** Enable streaming effect for latest segment */
     enableStreaming?: boolean;
+    /** Words as they are spoken (plan PP6), shown after the last line until the final text arrives */
+    livePreview?: LivePreview | null;
     /** Show confidence indicators */
     showConfidence?: boolean;
     /** Completely disable auto-scroll behavior (for meeting details page) */
@@ -140,6 +143,7 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
     isProcessing = false,
     isStopping = false,
     enableStreaming = false,
+    livePreview = null,
     showConfidence = true,
     disableAutoScroll = false,
     hasMore = false,
@@ -289,12 +293,18 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
                             <div className="mt-10 mb-4">
                                 <LiveWaveform paused={isPaused} />
                             </div>
+                            {livePreview && !isPaused ? (
+                                <div className="text-left"><LivePreviewLine preview={livePreview} /></div>
+                            ) : (
+                            <>
                             <p className="text-sm text-ink-muted">
                                 {isPaused ? 'Recording paused' : 'Listening for speech...'}
                             </p>
                             <p className="text-xs mt-1 text-ink-muted">
                                 {isPaused ? 'Click resume to continue recording' : 'Speak to see live transcription'}
                             </p>
+                            </>
+                            )}
                         </>
                     ) : (
                         <>
@@ -367,6 +377,7 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
 
                     {/* Listening indicator when recording */}
                     {!isStopping && isRecording && !isPaused && !isProcessing && segments.length > 0 && (
+                        livePreview ? <LivePreviewLine preview={livePreview} /> : (
                         <motion.div
                             initial={{ opacity: 0 }}
                             animate={{ opacity: 1 }}
@@ -376,6 +387,7 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
                             <div className="w-2 h-2 bg-accent-strong rounded-full animate-pulse"></div>
                             <span className="text-sm">Listening...</span>
                         </motion.div>
+                        )
                     )}
                 </>
             ) : (
@@ -426,6 +438,7 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
 
                     {/* Listening indicator when recording */}
                     {!isStopping && isRecording && !isPaused && !isProcessing && segments.length > 0 && (
+                        livePreview ? <LivePreviewLine preview={livePreview} /> : (
                         <motion.div
                             initial={{ opacity: 0 }}
                             animate={{ opacity: 1 }}
@@ -435,6 +448,7 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
                             <div className="w-2 h-2 bg-accent-strong rounded-full animate-pulse"></div>
                             <span className="text-sm">Listening...</span>
                         </motion.div>
+                        )
                     )}
                 </>
             )}
@@ -442,3 +456,18 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
         </div>
     );
 };
+
+/** The line being spoken (plan PP6): muted, and replaced by the final line when it closes. */
+function LivePreviewLine({ preview }: { preview: LivePreview }) {
+    const total = Math.max(0, Math.floor(preview.audio_start_time));
+    const clock = `${Math.floor(total / 60).toString().padStart(2, '0')}:${(total % 60).toString().padStart(2, '0')}`;
+    return (
+        <div data-testid="live-preview" aria-live="off" className="mt-2 flex items-start gap-3 text-ink-muted">
+            <span className="mt-0.5 shrink-0 font-mono text-xs">[{clock}]</span>
+            <p className="text-sm italic leading-relaxed">
+                {preview.text}
+                <span className="ml-1 inline-block h-2 w-2 animate-pulse rounded-full bg-accent-strong align-middle" aria-hidden="true" />
+            </p>
+        </div>
+    );
+}

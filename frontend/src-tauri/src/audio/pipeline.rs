@@ -701,6 +701,8 @@ pub struct AudioPipeline {
     vad_processor: ContinuousVadProcessor,
     sample_rate: u32,
     chunk_id_counter: u64,
+    /// Samples of the open line last offered for a live preview (PP6)
+    preview_offered: usize,
     // Performance optimization: reduce logging frequency
     last_summary_time: std::time::Instant,
     processed_chunks: u64,
@@ -779,6 +781,7 @@ impl AudioPipeline {
             vad_processor,
             sample_rate,
             chunk_id_counter: 0,
+            preview_offered: 0,
             // Performance optimization: reduce logging frequency
             last_summary_time: std::time::Instant::now(),
             processed_chunks: 0,
@@ -865,6 +868,23 @@ impl AudioPipeline {
                             // STEP 3: Send mixed audio for transcription (VAD + Whisper)
                             match self.vad_processor.process_audio(&mixed_with_gain) {
                                 Ok(speech_segments) => {
+                                    // Live words as they are spoken (PP6): a closed line makes
+                                    // earlier previews stale before its final text is queued
+                                    if !speech_segments.is_empty() {
+                                        super::transcription::preview::line_closed();
+                                        self.preview_offered = 0;
+                                    }
+                                    let open = self.vad_processor.open_speech_len();
+                                    if open == 0 {
+                                        self.preview_offered = 0;
+                                    } else if super::transcription::preview::enabled()
+                                        && super::transcription::preview::should_offer(open, self.preview_offered)
+                                    {
+                                        if let Some((start_secs, samples)) = self.vad_processor.open_speech() {
+                                            self.preview_offered = samples.len();
+                                            super::transcription::preview::offer(start_secs, samples);
+                                        }
+                                    }
                                     for segment in speech_segments {
                                         let duration_ms = segment.end_timestamp_ms - segment.start_timestamp_ms;
 
@@ -932,6 +952,9 @@ impl AudioPipeline {
 
     fn flush_remaining_audio(&mut self) -> Result<()> {
         info!("Flushing remaining audio from pipeline (processed {} chunks)", self.processed_chunks);
+
+        // Stopping closes the open line: no preview for it any more (PP6)
+        super::transcription::preview::line_closed();
 
         // Flush any remaining audio from VAD processor and send segments to transcription
         match self.vad_processor.flush() {

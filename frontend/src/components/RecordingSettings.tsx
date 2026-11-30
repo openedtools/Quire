@@ -24,12 +24,14 @@ export interface RecordingPreferences {
   transcript_only?: boolean;
   /** Set by its own switch in Settings, Models (plan PL3); kept as it is here */
   keep_speech_model_ready?: boolean;
+  /** Set by its own switch in Settings, Models (plan PP6); kept as it is here */
+  live_preview?: boolean;
 }
 
 /** The switches saved elsewhere, read fresh so saving here never undoes them */
 async function withSwitches(prefs: RecordingPreferences): Promise<RecordingPreferences> {
   const fresh = await invoke<RecordingPreferences>('get_recording_preferences').catch(() => null);
-  return fresh ? { ...prefs, transcript_only: fresh.transcript_only, keep_speech_model_ready: fresh.keep_speech_model_ready } : prefs;
+  return fresh ? { ...prefs, transcript_only: fresh.transcript_only, keep_speech_model_ready: fresh.keep_speech_model_ready, live_preview: fresh.live_preview } : prefs;
 }
 
 interface RecordingSettingsProps {

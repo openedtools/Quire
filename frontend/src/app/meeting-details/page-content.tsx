@@ -266,6 +266,8 @@ export default function PageContent({
           summary={
             <NotesAndSummaryPane
               meetingId={meeting.id}
+              title={meetingData.meetingTitle || meeting.title}
+              createdAt={meeting.created_at}
               focusNotes={isNewMeeting && !hasRecording}
               hasSummary={!!meetingData.aiSummary}
               isGenerating={['processing', 'summarizing', 'regenerating'].includes(summaryGeneration.summaryStatus)}
