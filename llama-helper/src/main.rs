@@ -147,10 +147,33 @@ fn detect_vram_gb() -> f32 {
         }
     }
 
-    /// TODO: Vulkan VRAM detection
+    #[cfg(feature = "vulkan")]
+    {
+        // Vulkan (Windows graphics cards, plan Q4): the largest free memory of any Vulkan device.
+        // No device means no offload, so the model runs on the processor as before.
+        let free = llama_cpp_2::list_llama_ggml_backend_devices()
+            .into_iter()
+            .filter(|d| d.backend.eq_ignore_ascii_case("vulkan"))
+            .map(|d| d.memory_free)
+            .max();
+        match free {
+            Some(bytes) => {
+                let gb = bytes as f32 / (1024.0 * 1024.0 * 1024.0);
+                eprintln!("Vulkan VRAM detected: {:.2} GB", gb);
+                return gb;
+            }
+            None => {
+                eprintln!("No Vulkan device found, using the processor");
+                return 0.0;
+            }
+        }
+    }
 
-    eprintln!("VRAM detection not available, using conservative estimate");
-    4.0 // Conservative fallback
+    #[cfg(not(feature = "vulkan"))]
+    {
+        eprintln!("VRAM detection not available, using conservative estimate");
+        4.0 // Conservative fallback
+    }
 }
 
 #[cfg(feature = "metal")]
