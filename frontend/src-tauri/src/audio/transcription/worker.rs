@@ -57,6 +57,7 @@ pub fn start_transcription_task<R: Runtime>(
         super::backlog::reset();
         // "Show words as they are spoken" (PP6), on unless turned off
         super::preview::reset();
+        super::soniox::reset_labels();
         super::preview::set_enabled(
             crate::audio::recording_preferences::load_recording_preferences(&app)
                 .await
@@ -98,6 +99,7 @@ pub fn start_transcription_task<R: Runtime>(
                 TranscriptionEngine::Whisper(e) => TranscriptionEngine::Whisper(e.clone()),
                 TranscriptionEngine::Parakeet(e) => TranscriptionEngine::Parakeet(e.clone()),
                 TranscriptionEngine::Provider(p) => TranscriptionEngine::Provider(p.clone()),
+                TranscriptionEngine::Soniox(p) => TranscriptionEngine::Soniox(p.clone()),
             };
             let app_clone = app.clone();
             let work_receiver_clone = work_receiver.clone();
@@ -440,12 +442,21 @@ async fn run_preview<R: Runtime>(
     if !super::preview::engine_has_room() {
         return;
     }
+    // Soniox streams the open line and shows its own words as they arrive (plan Q3)
+    if let TranscriptionEngine::Soniox(soniox) = engine {
+        soniox.preview(request.start_secs, &request.samples);
+        if let Some(notice) = soniox.take_notice() {
+            let _ = app.emit("transcription-warning", notice);
+        }
+        return;
+    }
     let started = std::time::Instant::now();
     let language = crate::get_language_preference_internal();
     let text = match engine {
         TranscriptionEngine::Whisper(e) => e.transcribe_audio_with_confidence(request.samples, language).await.map(|(t, _, _)| t).map_err(|e| e.to_string()),
         TranscriptionEngine::Parakeet(e) => e.transcribe_audio(request.samples).await.map_err(|e| e.to_string()),
         TranscriptionEngine::Provider(p) => p.transcribe(request.samples, language).await.map(|r| r.text).map_err(|e| e.to_string()),
+        TranscriptionEngine::Soniox(_) => return,
     };
     super::preview::took(started.elapsed());
     let text = match text {
@@ -577,6 +588,30 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
                     );
 
                     Err(transcription_error)
+                }
+            }
+        }
+        TranscriptionEngine::Soniox(soniox) => {
+            // Live cloud transcription (plan Q3); falls back to the local model inside
+            let result = super::provider::TranscriptionProvider::transcribe(soniox.as_ref(), speech_samples, crate::get_language_preference_internal()).await;
+            if let Some(notice) = soniox.take_notice() {
+                let _ = app.emit("transcription-warning", notice);
+            }
+            match result {
+                Ok(result) => {
+                    let text = result.text.trim().to_string();
+                    if !text.is_empty() {
+                        if let Some(speaker) = result.speaker {
+                            super::soniox::record_label(chunk.timestamp, speaker);
+                        }
+                    }
+                    // log-ok: counts only
+                    info!("Soniox line for chunk {}: {} characters", chunk.chunk_id, text.chars().count());
+                    Ok((text, None, false))
+                }
+                Err(e) => {
+                    let _ = app.emit("transcription-warning", e.to_string());
+                    Err(e)
                 }
             }
         }

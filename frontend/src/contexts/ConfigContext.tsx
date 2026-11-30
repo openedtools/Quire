@@ -186,9 +186,9 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
         const config = await configService.getTranscriptConfig();
         if (config) {
           setTranscriptModelConfig({
-            // Only the local engines exist; a stored cloud option falls back to Parakeet (plan PC3)
-            provider: config.provider === 'localWhisper' ? 'localWhisper' : 'parakeet',
-            model: (config.provider === 'localWhisper' || config.provider === 'parakeet') && config.model ? config.model : 'parakeet-tdt-0.6b-v3-int8',
+            // The local engines and Soniox (plan Q3); a removed cloud option falls back to Parakeet (plan PC3)
+            provider: config.provider === 'localWhisper' || config.provider === 'soniox' ? config.provider : 'parakeet',
+            model: (config.provider === 'localWhisper' || config.provider === 'parakeet' || config.provider === 'soniox') && config.model ? config.model : 'parakeet-tdt-0.6b-v3-int8',
             apiKey: null
           });
         }

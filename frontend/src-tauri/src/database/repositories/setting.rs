@@ -194,6 +194,10 @@ impl SettingsRepository {
         let api_key_column = match provider {
             "localWhisper" => "whisperApiKey",
             "parakeet" => return Ok(()), // Parakeet doesn't need an API key, return early
+            // Soniox's key lives only in the credential store (plan Q3)
+            "soniox" => {
+                return crate::secrets::set_async(crate::secrets::account("transcript", "soniox"), api_key.to_string()).await.map_err(secret_error);
+            }
             "deepgram" => "deepgramApiKey",
             "elevenLabs" => "elevenLabsApiKey",
             "groq" => "groqApiKey",
@@ -227,6 +231,7 @@ impl SettingsRepository {
         let api_key_column = match provider {
             "localWhisper" => "whisperApiKey",
             "parakeet" => return Ok(None), // Parakeet doesn't need an API key
+            "soniox" => return crate::secrets::get_async(crate::secrets::account("transcript", "soniox")).await.map_err(secret_error),
             "deepgram" => "deepgramApiKey",
             "elevenLabs" => "elevenLabsApiKey",
             "groq" => "groqApiKey",

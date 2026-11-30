@@ -10,6 +10,7 @@ describe('findCallSites', () => {
     expect(untagged('reqwest::blocking::get(url)?;')).toEqual([1]);
     expect(untagged('Command::new("xdg-open").arg(&url).spawn();')).toEqual([1]);
     expect(untagged('let p = download_ffmpeg_package(url, &dir)?;')).toEqual([1]);
+    expect(untagged('let (ws, _) = tokio_tungstenite::connect_async(request).await?;')).toEqual([1]);
   });
 
   test('a tag on the line or up to six lines above covers the call', () => {

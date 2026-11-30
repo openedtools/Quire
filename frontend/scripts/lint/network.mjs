@@ -1,6 +1,6 @@
 // Fails when a Rust call site that can reach another computer has no reviewed tag naming what
 // enables it (spec NF-1, AC-HK-3). A call site is an HTTP request (`.send()` on a request
-// builder, `reqwest::get`, `ureq`, a raw TCP connection), an external opener or shell (`open`,
+// builder, `reqwest::get`, `ureq`, a raw TCP connection, a WebSocket `connect_async`), an external opener or shell (`open`,
 // `explorer`, `xdg-open`, `cmd`, `rundll32`, `osascript`, `open::that`) or a library
 // download. The tag is a `// net: <what enables it>` comment on the call's line or up to
 // six lines above it. `pnpm lint` prints the inventory with the tags.
@@ -14,6 +14,8 @@ const CALL = [
   /\breqwest::(?:blocking::)?get\(/,
   /\bCommand::new\("(?:open|explorer|xdg-open|cmd|rundll32|osascript)"\)/,
   /\bureq::|\bTcpStream::connect\b|\bopen::that\b/,
+  // WebSocket connections (Soniox live transcription, plan Q3)
+  /\bconnect_async(?:_with_config|_tls_with_config)?\(/,
   /\b(?:check_latest_version|download_ffmpeg_package)\(/,
 ];
 const TAG = /\/\/\s*net:\s*(\S.*)$/;

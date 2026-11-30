@@ -115,3 +115,63 @@ test('the cost guide shows the cost of an hour-long meeting, the cheapest model,
   await page.getByRole('option', { name: /^gpt-5-mini/ }).click();
   await expect(guide).toContainText('About $0.005 for an hour-long meeting. Cheapest here: gpt-5-nano, about $0.001.');
 });
+
+/** The Transcription engine picker on the Models tab, opened. */
+async function transcriptionOptions(page: Page) {
+  await page.getByRole('tab', { name: 'Models' }).click();
+  await page.waitForTimeout(500);
+  await page.getByRole('combobox').filter({ hasText: /Parakeet|Whisper|Soniox/ }).first().click();
+  return page.getByRole('option', { name: /Soniox: sends audio to Soniox/ });
+}
+
+async function mockSonioxKey(page: Page, saved: boolean) {
+  await page.addInitScript((initial) => {
+    let saved = initial;
+    const internals = (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a?: Record<string, unknown>) => Promise<unknown> } }).__TAURI_INTERNALS__;
+    const base = internals.invoke.bind(internals);
+    internals.invoke = async (cmd, args = {}) => {
+      if (cmd === 'api_soniox_key_saved') return saved;
+      if (cmd === 'api_soniox_save_key') { saved = true; await base(cmd, { key: '(typed)' }); return null; }
+      if (cmd === 'api_soniox_remove_key') { saved = false; }
+      if (cmd === 'api_save_transcript_config') { await base(cmd, args); return { status: 'success' }; }
+      return base(cmd, args);
+    };
+  }, saved);
+}
+
+test('with cloud services off, Soniox is listed but its key and switch are unavailable (Q3)', async ({ page }) => {
+  await mockSonioxKey(page, false);
+  await open(page, '/settings', { allowed: false, notice: null });
+  await (await transcriptionOptions(page)).click();
+  const panel = page.getByTestId('soniox-settings');
+  await expect(panel.getByRole('status')).toContainText('Allow sending data to cloud services');
+  await expect(panel.getByLabel('Soniox API key')).toBeDisabled();
+  await expect(panel.getByRole('button', { name: 'Use Soniox for new recordings' })).toBeDisabled();
+});
+
+test('with cloud services on, a Soniox key is saved, Soniox is chosen, and the price sheet compares services (Q3)', async ({ page }) => {
+  await mockSonioxKey(page, false);
+  await open(page, '/settings', { allowed: true, notice: null });
+  await (await transcriptionOptions(page)).click();
+  const panel = page.getByTestId('soniox-settings');
+  await expect(panel).toContainText('Silence is not sent');
+  const use = panel.getByRole('button', { name: 'Use Soniox for new recordings' });
+  await expect(use).toBeDisabled();
+
+  await panel.getByLabel('Soniox API key').fill('test-key');
+  await panel.getByRole('button', { name: 'Save key' }).click();
+  await expect(panel.getByLabel('Soniox API key')).toHaveValue('');
+  await expect(panel.getByRole('button', { name: 'Remove key' })).toBeVisible();
+  // The key went to the core once and is not kept in the window
+  expect(await named(page, 'api_soniox_save_key')).toHaveLength(1);
+
+  await use.click();
+  expect((await named(page, 'api_save_transcript_config')).at(-1)?.[1]).toEqual({ provider: 'soniox', model: 'stt-rt-v6', apiKey: null });
+
+  await panel.getByText('Compare speech-to-text services').click();
+  const table = panel.getByRole('table');
+  await expect(table.getByRole('row', { name: /Soniox \(in Quire\) \$0\.12 \$0\.10 Included Never/ })).toBeVisible();
+  await expect(table.getByRole('row', { name: /Groq Whisper Not offered \$0\.04/ })).toBeVisible();
+  await expect(panel).toContainText('Prices checked 30 November 2026'.replace('Prices checked', 'prices checked'));
+  await page.screenshot({ path: path.join(__dirname, 'screenshots', `51-soniox-${test.info().project.name}.png`), fullPage: true });
+});
