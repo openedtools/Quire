@@ -601,6 +601,39 @@ Status: approved by the owner on 2026-11-03 at the plan gate, with PN1 to PN6 as
 * A prompt from a 1B model may drop a point; the transcript is always beside it, and the prompt is labelled AI generated.
 * Rewriting history breaks any clone or link to an old commit; the only clone is yours on this Mac and your PC (the PC needs a fresh clone afterwards, which the checklist will say).
 
+## Phase P. Free-form notes, a resizable meeting window, copy for another AI, better speaker detection
+
+Status: approved by the owner on 2026-11-30 at the plan gate: PP1 to PP4 as recommended, PP5 item 1 only (PP5.2 and the model measurement deferred, so P6 is dropped). Asked for after using the desktop meeting window. Desktop only. Branch `enhance/quire-phase-p`. Same rules: tests first, one commit per item, independent review, made-up fixtures only.
+
+### What the research found (shapes the plan)
+* Live recording screen (`app/page.tsx`): the transcript fills the screen and My notes is a fixed 380 px column (`LiveNotesPanel`). Nothing can be dragged and the transcript cannot be hidden.
+* Saved meeting (`MeetingDetailsSplitView`): already has a draggable divider, but it only moves between 30 % and 50 % for the transcript, so the notes can never take most of the window, and the transcript cannot be hidden.
+* My notes is a BlockNote editor. It shows block handles (the drag dots and "+" at the left of every line) and a "type / for commands" placeholder, which is what makes it feel like a block tool rather than a page you write on.
+* The notes already shape the summary (F-NOTE-3, `<attendee_notes>` in `summary/processor.rs`) and Ask (F-NOTE-5). Nothing new is needed there except making it visible.
+* Copy exists for the transcript alone (`useCopyOperations.ts`, with speaker names and `[mm:ss]`) and for the notes alone. Nothing copies both with a prompt.
+* Speaker detection (`diarization/`) gives each transcript line one voice embedding and groups them by average-linkage clustering. Transcription runs on the mixed microphone and system audio, so a line does not know which source it came from, and a long line that holds two voices gets one blended embedding. The opt-in accuracy check (`accuracy_check.rs`) runs on six AMI meeting clips kept outside the repository; its numbers before and after go in the deviations log.
+
+### Decisions for you at this gate
+* **PP1. Layout.** Recommended: the live screen and saved meetings share one layout, transcript on the left and notes (and summary) on the right, with a divider you drag anywhere from 20 % to 80 %; double-click puts it back; the position is remembered. A "Hide transcript" button folds the transcript away so the notes fill the window, and a slim "Show transcript" tab at the left edge brings it back. Hiding never stops the transcript being recorded. Remembered between meetings.
+* **PP2. Free-form notes.** Recommended: keep the same editor (stored notes unchanged, no migration) but strip it to a page: no block handles, no slash-command placeholder, a plain "Write your notes..." prompt, calmer type, a small formatting bar only when text is selected, and the usual shortcuts (`-` list, `#` heading, `[]` checkbox, Cmd+B/I). Alternative: a plain text box (simplest, loses bold, lists and checkboxes).
+* **PP3. Notes in the summary.** Already done. Recommended: say so where it matters: the Generate summary button reads "Generate summary (uses your notes)" when notes exist.
+* **PP4. Copy notes and transcript.** Recommended: a "Copy notes + transcript" button beside the notes (live and saved). It copies, as plain Markdown: a short prompt asking for a summary that follows the same rules as the built-in one (your notes first and in your words, the transcript fills in detail, decisions, action items with owners, open questions, disagreements flagged), then the title, date and speakers, then your notes, then the transcript with `[mm:ss] Name:` lines. Built by one tested function. Copying is your action and nothing is sent anywhere. Alternative: use the selected summary template's sections in the prompt.
+* **PP5. Speaker detection.** Recommended, in this order, each measured with the accuracy check before it is kept:
+  1. Smarter grouping that works on every existing recording: long lines are measured in short overlapping windows so one line holding two voices no longer blurs them, the grouping gets a refinement pass (each line moves to its nearest voice until nothing changes), and the speaker-count guess is tuned on the clips. Kept only if accuracy goes up and no clip gets worse by more than 2 points.
+  2. Microphone and system for new recordings: during recording, note for each transcript line whether the microphone or the system audio was louder, and store it with the line (the `speaker` column was made for this and is unused). Detection then puts microphone lines under you and groups only the other voices. Large gain on calls with headphones, none for one laptop in a room. Touches the audio pipeline, so it gets its own commit and a recording test on both platforms.
+  3. Not now: swapping the speaker model (a second model, CAM++, is already in the private test folder). It would make remembered voices unusable until meetings are detected again. Measured only, and brought back to you with numbers if it wins clearly.
+
+### Order of work
+* **P1** shared resizable layout and Hide transcript on both screens (PP1); **P2** free-form notes (PP2); **P3** the notes hint on Generate (PP3); **P4** Copy notes + transcript with the prompt builder and its tests (PP4); **P5** grouping improvements with before and after accuracy (PP5.1); **P6** microphone and system per line (PP5.2); **P7** close-out: verify, independent review, Playwright screenshots, desktop release.
+
+### Your checklist after Phase P
+* Record a short call: drag the divider, hide and show the transcript, type notes with a list and a checkbox. Stop, open the meeting, Copy notes + transcript, paste into Claude and check the summary. Run Detect speakers on an older meeting and on the new call and see whether the grouping is right.
+
+### Risks
+* Windowed measuring makes detection slower (about 2 to 3 times the embedding work on long lines); the progress bar already covers it.
+* The microphone hint is wrong when your voice also comes through the speakers into the microphone (no headphones); then it falls back to grouping by voice alone.
+* The copied prompt holds the whole transcript; very long meetings can exceed a chat window. The button says how long the copy is.
+
 ## Deviations from this plan (recorded as the work proceeds)
 
 | WP | Plan said | What was done | Why |
