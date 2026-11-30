@@ -46,8 +46,10 @@ pub async fn finalize_meeting<R: Runtime>(app: &AppHandle<R>, pool: &SqlitePool,
     let settings = sweep::settings(pool).await.map_err(|e| db_error("finalize", e))?;
     let audio = sweep::meeting_audio(pool, meeting_id).await.map_err(|e| db_error("finalize", e))?;
     let needs_finalizing = audio.as_ref().map_or(false, |a| a.folder.is_some() && a.retention.is_none());
+    // A recording transcribed with Soniox already knows its speakers (plan Q3)
+    let soniox_speakers = needs_finalizing && apply_soniox_speakers(pool, meeting_id).await;
     // Thoughts have one speaker: no detection (PN4)
-    let detection = if needs_finalizing && settings.detect_on_save && audio.as_ref().map_or(false, |a| a.mode != "transcript_only") && !crate::thoughts::is_thoughts(pool, meeting_id).await {
+    let detection = if needs_finalizing && !soniox_speakers && settings.detect_on_save && audio.as_ref().map_or(false, |a| a.mode != "transcript_only") && !crate::thoughts::is_thoughts(pool, meeting_id).await {
         match crate::diarization::commands::detect_speakers(app, pool, meeting_id.to_string(), None, None).await {
             Ok(_) => Some(true),
             Err(e) => {
@@ -63,6 +65,44 @@ pub async fn finalize_meeting<R: Runtime>(app: &AppHandle<R>, pool: &SqlitePool,
     // The transcript is final now: name the meeting if it still has its default name (PL1)
     crate::summary::auto_name::name_in_background(app, meeting_id);
     Ok(outcome)
+}
+
+/// Applies the speaker numbers Soniox gave the lines of the recording just saved, through the
+/// same path as speaker detection. False when there are none or they do not fit this meeting.
+async fn apply_soniox_speakers(pool: &SqlitePool, meeting_id: &str) -> bool {
+    let labels = crate::audio::transcription::soniox::labels();
+    if labels.is_empty() {
+        return false;
+    }
+    let lines: Vec<(String, f64)> = match sqlx::query_as::<_, (String, Option<f64>)>(
+        "SELECT id, audio_start_time FROM transcripts WHERE meeting_id = ? ORDER BY audio_start_time ASC",
+    )
+    .bind(meeting_id)
+    .fetch_all(pool)
+    .await
+    {
+        Ok(rows) => rows.into_iter().filter_map(|(id, start)| start.map(|s| (id, s))).collect(),
+        Err(e) => {
+            warn!("Soniox speakers for {} not applied: {}", meeting_id, e);
+            return false;
+        }
+    };
+    let Some(assignments) = crate::audio::transcription::soniox::assign_labels(&lines, &labels) else {
+        info!("Soniox speakers do not match the lines of {}; left for speaker detection", meeting_id);
+        return false;
+    };
+    let speakers = assignments.iter().filter_map(|(_, l)| *l).max().map_or(0, |m| m + 1);
+    match crate::database::repositories::people::PeopleRepository::apply_detected_speakers(pool, meeting_id, &assignments, &vec![None; speakers]).await {
+        Ok(_) => {
+            info!("Applied {} Soniox speakers to {}", speakers, meeting_id);
+            crate::audio::transcription::soniox::clear_labels();
+            true
+        }
+        Err(e) => {
+            warn!("Soniox speakers for {} not applied: {}", meeting_id, e);
+            false
+        }
+    }
 }
 
 /// A sweep with a yes for exactly these meetings.

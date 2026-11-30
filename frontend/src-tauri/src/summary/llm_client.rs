@@ -218,6 +218,7 @@ pub enum LLMProvider {
     Groq,
     Ollama,
     OpenRouter,
+    Gemini,
     BuiltInAI,
     CustomOpenAI,
 }
@@ -231,6 +232,7 @@ impl LLMProvider {
             "groq" => Ok(Self::Groq),
             "ollama" => Ok(Self::Ollama),
             "openrouter" => Ok(Self::OpenRouter),
+            "gemini" => Ok(Self::Gemini),
             "builtin-ai" | "local-llama" | "localllama" => Ok(Self::BuiltInAI),
             "custom-openai" => Ok(Self::CustomOpenAI),
             _ => Err(format!("Unsupported LLM provider: {}", s)),
@@ -273,6 +275,10 @@ pub(crate) fn provider_endpoint_with(
         ),
         LLMProvider::OpenRouter => (
             "https://openrouter.ai/api/v1/chat/completions".to_string(),
+            header::HeaderMap::new(),
+        ),
+        LLMProvider::Gemini => (
+            format!("{}/chat/completions", crate::gemini::gemini::BASE_URL),
             header::HeaderMap::new(),
         ),
         LLMProvider::Ollama => {
@@ -600,6 +606,7 @@ mod tests {
             LLMProvider::OpenAI,
             LLMProvider::Groq,
             LLMProvider::OpenRouter,
+            LLMProvider::Gemini,
             LLMProvider::CustomOpenAI,
         ] {
             assert!(build_openai_compat_chat_body(&provider, "model", "sys", "user", None, None, None)
@@ -951,6 +958,7 @@ fn provider_name(provider: &LLMProvider) -> &str {
         LLMProvider::Ollama => "Ollama",
         LLMProvider::BuiltInAI => "Built-in AI",
         LLMProvider::OpenRouter => "OpenRouter",
+        LLMProvider::Gemini => "Gemini",
         LLMProvider::CustomOpenAI => "Custom OpenAI",
     }
 }

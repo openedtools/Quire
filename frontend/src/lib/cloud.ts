@@ -7,13 +7,14 @@ export interface CloudStatus {
 }
 
 /** Providers that always send the transcript to another company (spec F-MOD-4, F-MOD-5). */
-export const CLOUD_PROVIDERS = ['claude', 'groq', 'openai', 'openrouter'] as const;
+export const CLOUD_PROVIDERS = ['claude', 'gemini', 'groq', 'openai', 'openrouter'] as const;
 
 export const isCloudProvider = (provider: string) => (CLOUD_PROVIDERS as readonly string[]).includes(provider);
 
 export const CLOUD_CONFIRMATION =
   'Summaries and Ask questions will send the meeting transcript and your notes to the provider you choose, ' +
-  'where their privacy policy applies. Recording and transcription stay on this computer.';
+  'where their privacy policy applies. Transcription stays on this computer unless you choose Soniox under ' +
+  'Transcription, which sends the speech in your recordings to Soniox. Recordings stay on this computer.';
 
 export const cloudStatus = () => invoke<CloudStatus>('api_cloud_status');
 

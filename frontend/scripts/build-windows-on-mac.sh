@@ -50,10 +50,18 @@ cargo xwin build --release -p llama-helper --target "$TARGET"
 mkdir -p frontend/src-tauri/binaries
 cp "$CARGO_TARGET_DIR/$TARGET/release/llama-helper.exe" "frontend/src-tauri/binaries/llama-helper-$TARGET.exe"
 
+# The graphics-card engine (plan Q4): the same helper built with Vulkan, in its own target folder
+# so the two builds keep their caches. The app tries it first and falls back to the one above.
+GPU_TARGET_DIR="${QUIRE_WIN_GPU_TARGET_DIR:-$CARGO_TARGET_DIR-gpu}"
+rm -rf "$GPU_TARGET_DIR/$TARGET/release/build"/llama-cpp-sys-2-*
+VULKAN_SDK="$("$REPO/frontend/scripts/vulkan-sdk-for-xwin.sh")" CARGO_TARGET_DIR="$GPU_TARGET_DIR" \
+  cargo xwin build --release -p llama-helper --features vulkan --target "$TARGET"
+cp "$GPU_TARGET_DIR/$TARGET/release/llama-helper.exe" frontend/src-tauri/binaries/llama-gpu-helper.exe
+
 cd frontend
 pnpm install --frozen-lockfile
 # The signing script needs PowerShell; on the PC it skips signing anyway, so the result matches
-pnpm tauri build --runner cargo-xwin --target "$TARGET" --bundles nsis -c '{"bundle":{"windows":{"signCommand":null}}}'
+pnpm tauri build --runner cargo-xwin --target "$TARGET" --bundles nsis -c '{"bundle":{"windows":{"signCommand":null},"resources":{"binaries/llama-gpu-helper.exe":"llama-gpu-helper.exe"}}}'
 
 installer="$(ls "$CARGO_TARGET_DIR/$TARGET/release/bundle/nsis/"*-setup.exe)"
 out="$HOME/Desktop/$(basename "${installer%.exe}")-$commit.exe"

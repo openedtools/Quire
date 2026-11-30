@@ -3,11 +3,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Label } from './ui/label';
 import { ModelManager } from './WhisperModelManager';
 import { ParakeetModelManager } from './ParakeetModelManager';
+import { SONIOX_MODEL, SonioxSettings } from './SonioxSettings';
+import { invoke } from '@tauri-apps/api/core';
+import { toast } from 'sonner';
+import { cloudStatus } from '@/lib/cloud';
 
 
 export interface TranscriptModelProps {
-    // Local engines only: no code sends audio to a cloud provider (plan PC3)
-    provider: 'localWhisper' | 'parakeet';
+    // Local engines, and Soniox behind the cloud switch (plan Q3)
+    provider: 'localWhisper' | 'parakeet' | 'soniox';
     model: string;
     apiKey?: string | null;
 }
@@ -20,6 +24,22 @@ export interface TranscriptSettingsProps {
 
 export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelConfig, onModelSelect }: TranscriptSettingsProps) {
     const [uiProvider, setUiProvider] = useState<TranscriptModelProps['provider']>(transcriptModelConfig.provider);
+    const [cloudAllowed, setCloudAllowed] = useState(false);
+
+    useEffect(() => {
+        cloudStatus().then((s) => setCloudAllowed(s.allowed)).catch(() => setCloudAllowed(false));
+    }, []);
+
+    const useSoniox = async () => {
+        try {
+            await invoke('api_save_transcript_config', { provider: 'soniox', model: SONIOX_MODEL, apiKey: null });
+            setTranscriptModelConfig({ ...transcriptModelConfig, provider: 'soniox', model: SONIOX_MODEL });
+            toast.success('New recordings use Soniox');
+            onModelSelect?.();
+        } catch (e) {
+            toast.error('Could not switch to Soniox', { description: String(e) });
+        }
+    };
 
     // Sync uiProvider when backend config changes (e.g., after model selection or initial load)
     useEffect(() => {
@@ -79,6 +99,7 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                                 <SelectContent>
                                     <SelectItem value="parakeet">⚡ Parakeet (Recommended - Real-time / Accurate)</SelectItem>
                                     <SelectItem value="localWhisper">🏠 Local Whisper (High Accuracy)</SelectItem>
+                                    <SelectItem value="soniox">Soniox: sends audio to Soniox (live, about $0.12 an hour of meeting)</SelectItem>
                                 </SelectContent>
                             </Select>
 
@@ -93,6 +114,14 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                                 autoSave={true}
                             />
                         </div>
+                    )}
+
+                    {uiProvider === 'soniox' && (
+                        <SonioxSettings
+                            cloudAllowed={cloudAllowed}
+                            active={transcriptModelConfig.provider === 'soniox'}
+                            onUse={useSoniox}
+                        />
                     )}
 
                     {uiProvider === 'parakeet' && (

@@ -87,6 +87,7 @@ fn provider_name(provider: &str) -> &'static str {
         "claude" => "Anthropic Claude",
         "groq" => "Groq",
         "openrouter" => "OpenRouter",
+        "gemini" => "Google Gemini",
         "ollama" => "Ollama on another computer",
         "custom-openai" => "a custom server on another computer",
         _ => "a cloud provider",
@@ -99,7 +100,7 @@ pub async fn already_in_use(pool: &SqlitePool) -> Option<String> {
     let setting = SettingsRepository::get_model_config(pool).await.ok().flatten()?;
     let provider = LLMProvider::from_str(&setting.provider).ok()?;
     let in_use = match provider {
-        LLMProvider::OpenAI | LLMProvider::Claude | LLMProvider::Groq | LLMProvider::OpenRouter => {
+        LLMProvider::OpenAI | LLMProvider::Claude | LLMProvider::Groq | LLMProvider::OpenRouter | LLMProvider::Gemini => {
             SettingsRepository::get_api_key(pool, &setting.provider).await.ok().flatten().is_some()
         }
         LLMProvider::Ollama => needs_cloud(&provider, setting.ollama_endpoint.as_deref()),
@@ -200,6 +201,7 @@ mod tests {
             LLMProvider::Groq,
             LLMProvider::Ollama,
             LLMProvider::OpenRouter,
+            LLMProvider::Gemini,
             LLMProvider::BuiltInAI,
             LLMProvider::CustomOpenAI,
         ];
@@ -211,6 +213,7 @@ mod tests {
                 | LLMProvider::Groq
                 | LLMProvider::Ollama
                 | LLMProvider::OpenRouter
+                | LLMProvider::Gemini
                 | LLMProvider::BuiltInAI
                 | LLMProvider::CustomOpenAI => {}
             }
@@ -225,7 +228,7 @@ mod tests {
                 LLMProvider::CustomOpenAI => Some("http://localhost:1234/v1"),
                 _ => None,
             };
-            let cloud = matches!(provider, LLMProvider::OpenAI | LLMProvider::Claude | LLMProvider::Groq | LLMProvider::OpenRouter);
+            let cloud = matches!(provider, LLMProvider::OpenAI | LLMProvider::Claude | LLMProvider::Groq | LLMProvider::OpenRouter | LLMProvider::Gemini);
             assert_eq!(guard(&provider, local, false).is_err(), cloud, "{:?}", provider);
             assert!(guard(&provider, local, true).is_ok(), "{:?}", provider);
             if cloud && provider != LLMProvider::BuiltInAI {

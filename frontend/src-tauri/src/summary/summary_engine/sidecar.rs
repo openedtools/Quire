@@ -17,6 +17,32 @@ use std::os::windows::process::CommandExt;
 
 use super::models;
 
+/// The Windows summary engine built for graphics cards with Vulkan (plan Q4). Its name does not
+/// start with "llama-helper" so the search for the processor engine never picks it up.
+pub const GPU_HELPER_NAME: &str = "llama-gpu-helper.exe";
+
+/// Set once the graphics-card engine failed to start or stopped during a request; the rest of
+/// this session then uses the processor engine.
+static GPU_FAILED: AtomicBool = AtomicBool::new(false);
+
+/// Which engine to start: the graphics-card one when it is installed and has not failed this
+/// session, otherwise the processor one. The flag says whether the graphics-card one was chosen.
+pub fn pick_helper(cpu: &std::path::Path, gpu: Option<&std::path::Path>, gpu_failed: bool) -> (PathBuf, bool) {
+    match gpu {
+        Some(gpu) if !gpu_failed => (gpu.to_path_buf(), true),
+        _ => (cpu.to_path_buf(), false),
+    }
+}
+
+/// The graphics-card engine next to the processor one, on Windows only.
+fn find_gpu_helper(cpu: &std::path::Path) -> Option<PathBuf> {
+    if !cfg!(windows) {
+        return None;
+    }
+    let path = cpu.parent()?.join(GPU_HELPER_NAME);
+    path.exists().then_some(path)
+}
+
 // ============================================================================
 // Sidecar State Management
 // ============================================================================
@@ -44,8 +70,17 @@ pub struct SidecarManager {
     /// Active request count (for graceful shutdown)
     active_request_count: Arc<AtomicUsize>,
 
-    /// Path to llama-helper binary
+    /// Path to llama-helper binary (the processor engine)
     helper_binary_path: PathBuf,
+
+    /// The graphics-card engine, when installed (Windows, plan Q4)
+    gpu_helper_path: Option<PathBuf>,
+
+    /// True while the running process is the graphics-card engine
+    running_gpu: Arc<AtomicBool>,
+
+    /// Bumped on every start, so the health and idle loops of an earlier process stop
+    loop_generation: Arc<std::sync::atomic::AtomicU64>,
 
     /// Current model path (if loaded)
     current_model_path: Arc<RwLock<Option<PathBuf>>>,
@@ -99,7 +134,10 @@ impl SidecarManager {
             is_healthy: Arc::new(AtomicBool::new(false)),
             should_shutdown: Arc::new(AtomicBool::new(false)),
             active_request_count: Arc::new(AtomicUsize::new(0)),
+            gpu_helper_path: find_gpu_helper(&helper_binary_path),
             helper_binary_path,
+            running_gpu: Arc::new(AtomicBool::new(false)),
+            loop_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             current_model_path: Arc::new(RwLock::new(None)),
             idle_timeout_secs,
         })
@@ -290,8 +328,32 @@ impl SidecarManager {
 
     /// Spawn the sidecar process
     async fn spawn(&self, model_path: PathBuf) -> Result<()> {
+        let (path, gpu) = pick_helper(&self.helper_binary_path, self.gpu_helper_path.as_deref(), GPU_FAILED.load(Ordering::SeqCst));
+        if gpu {
+            // A missing Vulkan driver stops the graphics-card engine before it answers
+            let started = match self.spawn_with(&path, model_path.clone()).await {
+                Ok(()) => self.send_ping().await,
+                Err(e) => Err(e),
+            };
+            match started {
+                Ok(()) => {
+                    log::info!("Summary engine: using the graphics card (Vulkan)");
+                    self.running_gpu.store(true, Ordering::SeqCst);
+                    return Ok(());
+                }
+                Err(e) => {
+                    log::warn!("The graphics-card summary engine did not start ({}); using the processor", e);
+                    GPU_FAILED.store(true, Ordering::SeqCst);
+                }
+            }
+        }
+        self.spawn_with(&self.helper_binary_path.clone(), model_path).await
+    }
+
+    async fn spawn_with(&self, helper: &std::path::Path, model_path: PathBuf) -> Result<()> {
         // Shutdown existing process if running
         self.shutdown().await?;
+        self.running_gpu.store(false, Ordering::SeqCst);
 
         log::info!("Spawning llama-helper sidecar");
         // log-ok: an app data, model or tool path; no meeting data
@@ -301,10 +363,10 @@ impl SidecarManager {
         let mut command = tokio::process::Command::new("nice");
         
         #[cfg(not(unix))]
-        let mut command = tokio::process::Command::new(&self.helper_binary_path);
+        let mut command = tokio::process::Command::new(helper);
 
         #[cfg(unix)]
-        command.arg("-n").arg("10").arg(&self.helper_binary_path);
+        command.arg("-n").arg("10").arg(helper);
 
         command
             .stdin(Stdio::piped())
@@ -322,7 +384,7 @@ impl SidecarManager {
 
         let mut child = command
             .spawn()
-            .with_context(|| format!("Failed to spawn llama-helper at {:?}", self.helper_binary_path))?;
+            .with_context(|| format!("Failed to spawn llama-helper at {:?}", helper))?;
 
         let stdin = child.stdin.take().ok_or_else(|| anyhow!("Failed to get stdin"))?;
         let stdout = child.stdout.take().ok_or_else(|| anyhow!("Failed to get stdout"))?;
@@ -355,7 +417,8 @@ impl SidecarManager {
 
         log::info!("Sidecar spawned successfully");
 
-        // Start background tasks
+        // Start background tasks; loops from an earlier process see the new generation and stop
+        self.loop_generation.fetch_add(1, Ordering::SeqCst);
         self.start_health_check_loop();
         self.start_idle_check_loop();
 
@@ -550,6 +613,19 @@ impl SidecarManager {
         Ok(())
     }
 
+    /// True while the running process is the graphics-card engine (plan Q4)
+    pub fn running_gpu(&self) -> bool {
+        self.running_gpu.load(Ordering::SeqCst)
+    }
+
+    /// A request on the graphics-card engine failed: use the processor engine from now on this
+    /// session, and stop the current process so the next start picks it.
+    pub async fn give_up_gpu(&self) {
+        log::warn!("The graphics-card summary engine failed a request; using the processor from now on");
+        GPU_FAILED.store(true, Ordering::SeqCst);
+        let _ = self.shutdown().await;
+    }
+
     /// Check if sidecar is healthy
     pub fn is_healthy(&self) -> bool {
         self.is_healthy.load(Ordering::SeqCst)
@@ -578,10 +654,14 @@ impl SidecarManager {
             should_shutdown: self.should_shutdown.clone(),
             active_request_count: self.active_request_count.clone(),
             helper_binary_path: self.helper_binary_path.clone(),
+            gpu_helper_path: self.gpu_helper_path.clone(),
+            running_gpu: self.running_gpu.clone(),
+            loop_generation: self.loop_generation.clone(),
             current_model_path: self.current_model_path.clone(),
             idle_timeout_secs: self.idle_timeout_secs,
         };
 
+        let generation = self.loop_generation.load(Ordering::SeqCst);
         tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_secs(30));
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -589,8 +669,8 @@ impl SidecarManager {
             loop {
                 interval.tick().await;
 
-                if manager.should_shutdown.load(Ordering::SeqCst) {
-                    log::debug!("Health check loop: shutdown flag set, exiting");
+                if manager.should_shutdown.load(Ordering::SeqCst) || manager.loop_generation.load(Ordering::SeqCst) != generation {
+                    log::debug!("Health check loop: shutdown or a newer process, exiting");
                     break;
                 }
 
@@ -626,10 +706,14 @@ impl SidecarManager {
             should_shutdown: self.should_shutdown.clone(),
             active_request_count: self.active_request_count.clone(),
             helper_binary_path: self.helper_binary_path.clone(),
+            gpu_helper_path: self.gpu_helper_path.clone(),
+            running_gpu: self.running_gpu.clone(),
+            loop_generation: self.loop_generation.clone(),
             current_model_path: self.current_model_path.clone(),
             idle_timeout_secs: self.idle_timeout_secs,
         };
 
+        let generation = self.loop_generation.load(Ordering::SeqCst);
         tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_secs(60));
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -637,8 +721,8 @@ impl SidecarManager {
             loop {
                 interval.tick().await;
 
-                if manager.should_shutdown.load(Ordering::SeqCst) {
-                    log::debug!("Idle check loop: shutdown flag set, exiting");
+                if manager.should_shutdown.load(Ordering::SeqCst) || manager.loop_generation.load(Ordering::SeqCst) != generation {
+                    log::debug!("Idle check loop: shutdown or a newer process, exiting");
                     break;
                 }
 
@@ -680,5 +764,35 @@ impl Drop for SidecarManager {
         // Note: Actual cleanup happens in shutdown() method
         // We can't do async work in Drop, so this is best-effort
         log::debug!("SidecarManager dropped");
+    }
+}
+
+#[cfg(test)]
+mod gpu_fallback_tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn the_graphics_card_engine_is_used_until_it_fails() {
+        let cpu = Path::new("C:/Quire/llama-helper-x86_64-pc-windows-msvc.exe");
+        let gpu = Path::new("C:/Quire/llama-gpu-helper.exe");
+        assert_eq!(pick_helper(cpu, Some(gpu), false), (gpu.to_path_buf(), true));
+        assert_eq!(pick_helper(cpu, Some(gpu), true), (cpu.to_path_buf(), false));
+        assert_eq!(pick_helper(cpu, None, false), (cpu.to_path_buf(), false));
+    }
+
+    #[test]
+    fn the_processor_engine_search_never_matches_the_graphics_card_engine() {
+        assert!(!GPU_HELPER_NAME.starts_with("llama-helper"));
+    }
+
+    #[test]
+    fn there_is_no_graphics_card_engine_off_windows() {
+        let dir = std::env::temp_dir().join("quire-gpu-helper-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(GPU_HELPER_NAME), b"").unwrap();
+        let found = find_gpu_helper(&dir.join("llama-helper"));
+        assert_eq!(found.is_some(), cfg!(windows));
+        let _ = std::fs::remove_file(dir.join(GPU_HELPER_NAME));
     }
 }

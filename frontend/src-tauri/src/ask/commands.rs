@@ -103,6 +103,7 @@ impl ChosenModel {
             LLMProvider::Claude => "Anthropic".to_string(),
             LLMProvider::Groq => "Groq".to_string(),
             LLMProvider::OpenRouter => "OpenRouter".to_string(),
+            LLMProvider::Gemini => "Google Gemini".to_string(),
             LLMProvider::CustomOpenAI => self
                 .endpoint()
                 .and_then(|e| url::Url::parse(e).ok())
@@ -125,7 +126,7 @@ impl ChosenModel {
                 (!installed).then(|| "Download a model in Settings".to_string())
             }
             LLMProvider::CustomOpenAI if self.custom.is_none() => Some("Set up the custom server in Settings".to_string()),
-            LLMProvider::OpenAI | LLMProvider::Claude | LLMProvider::Groq | LLMProvider::OpenRouter if self.api_key.is_empty() => {
+            LLMProvider::OpenAI | LLMProvider::Claude | LLMProvider::Groq | LLMProvider::OpenRouter | LLMProvider::Gemini if self.api_key.is_empty() => {
                 Some("Add an API key in Settings".to_string())
             }
             _ => None,

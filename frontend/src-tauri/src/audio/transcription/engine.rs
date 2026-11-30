@@ -16,6 +16,8 @@ pub enum TranscriptionEngine {
     Whisper(Arc<crate::whisper_engine::WhisperEngine>),  // Direct access (backward compat)
     Parakeet(Arc<crate::parakeet_engine::ParakeetEngine>), // Direct access (backward compat)
     Provider(Arc<dyn TranscriptionProvider>),  // Trait-based (preferred for new code)
+    /// Live cloud transcription with the local model as fallback (plan Q3)
+    Soniox(Arc<super::soniox::SonioxProvider>),
 }
 
 impl TranscriptionEngine {
@@ -25,6 +27,7 @@ impl TranscriptionEngine {
             Self::Whisper(engine) => engine.is_model_loaded().await,
             Self::Parakeet(engine) => engine.is_model_loaded().await,
             Self::Provider(provider) => provider.is_model_loaded().await,
+            Self::Soniox(provider) => provider.is_model_loaded().await,
         }
     }
 
@@ -34,6 +37,7 @@ impl TranscriptionEngine {
             Self::Whisper(engine) => engine.get_current_model().await,
             Self::Parakeet(engine) => engine.get_current_model().await,
             Self::Provider(provider) => provider.get_current_model().await,
+            Self::Soniox(provider) => provider.get_current_model().await,
         }
     }
 
@@ -43,6 +47,7 @@ impl TranscriptionEngine {
             Self::Whisper(_) => "Whisper (direct)",
             Self::Parakeet(_) => "Parakeet (direct)",
             Self::Provider(provider) => provider.provider_name(),
+            Self::Soniox(provider) => provider.provider_name(),
         }
     }
 }
@@ -135,6 +140,25 @@ pub async fn validate_transcription_model_ready<R: Runtime>(app: &AppHandle<R>) 
                 }
             }
         }
+        "soniox" => {
+            // Live cloud transcription (plan Q3). The local model is loaded too: it is the
+            // fallback for a line Soniox cannot finish, and the engine for the whole recording
+            // when the cloud switch is off or no key is saved.
+            let local = async {
+                crate::parakeet_engine::commands::parakeet_init().await?;
+                crate::parakeet_engine::commands::parakeet_validate_model_ready_with_config(app).await
+            }
+            .await;
+            match (soniox_usable().await, local) {
+                (Ok(()), Ok(_)) => Ok(()),
+                (Ok(()), Err(e)) => {
+                    warn!("Soniox: the local fallback model is not ready ({}); a line Soniox cannot finish will be lost", e);
+                    Ok(())
+                }
+                (Err(_), Ok(_)) => Ok(()),
+                (Err(why), Err(e)) => Err(format!("{why}, and the local speech model is not ready: {e}")),
+            }
+        }
         other => {
             warn!("❌ Unsupported transcription provider for local recording: {}", other);
             Err(format!(
@@ -212,6 +236,14 @@ pub async fn get_or_init_transcription_engine<R: Runtime>(
                 }
             }
         }
+        "soniox" => match soniox_usable().await {
+            Ok(()) => Ok(TranscriptionEngine::Soniox(soniox_engine(app).await)),
+            Err(why) => {
+                use tauri::Emitter;
+                let _ = app.emit("transcription-warning", format!("{why}, so this recording is transcribed on this computer."));
+                loaded_parakeet().await.map(TranscriptionEngine::Parakeet)
+            }
+        },
         "localWhisper" | _ => {
             info!("🎤 Initializing Whisper transcription engine");
             let whisper_engine = get_or_init_whisper(app).await?;
@@ -472,4 +504,75 @@ pub fn preload_speech_model<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
             Err(e) => log::info!("Speech model not loaded in the background: {}", e),
         }
     });
+}
+
+/// Soniox for this recording (plan Q3): connected now, with the loaded Parakeet model as the
+/// fallback. If Soniox cannot be reached the recording is transcribed locally and the person is
+/// told once.
+async fn soniox_engine<R: Runtime>(app: &AppHandle<R>) -> Arc<super::soniox::SonioxProvider> {
+    use super::soniox::{LocalFallback, PreviewSink, SonioxProvider, SonioxSession};
+    use tauri::Emitter;
+    let local: LocalFallback = Arc::new(|samples: Vec<f32>| {
+        Box::pin(async move {
+            let engine = crate::parakeet_engine::commands::PARAKEET_ENGINE.lock().ok().and_then(|g| g.as_ref().cloned());
+            match engine {
+                Some(engine) if engine.is_model_loaded().await => {
+                    engine.transcribe_audio(samples).await.map(|t| t.trim().to_string()).map_err(|e| e.to_string())
+                }
+                _ => Err("No local speech model is loaded, so this line could not be transcribed".to_string()),
+            }
+        })
+    });
+    let preview_app = app.clone();
+    let on_preview: PreviewSink = Arc::new(move |text: String| {
+        if !super::preview::enabled() {
+            return;
+        }
+        let (audio_start_time, generation) = super::soniox::open_line();
+        let update = super::preview::PreviewUpdate { text, audio_start_time, generation };
+        let _ = preview_app.emit("transcript-preview", &update);
+    });
+    let key = crate::secrets::get_async(crate::secrets::account(super::soniox::KEY_SCOPE, super::soniox::KEY_PROVIDER))
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let language = crate::get_language_preference_internal();
+    // Without the local model a line Soniox cannot finish would be lost: say so now
+    if loaded_parakeet().await.is_err() {
+        let _ = app.emit(
+            "transcription-warning",
+            "The local speech model is not loaded, so if Soniox stops during this recording the rest will not be transcribed. Download Parakeet under Transcription to have a fallback.",
+        );
+    }
+    match SonioxSession::connect(&key, language.as_deref(), on_preview).await {
+        Ok(session) => {
+            info!("Soniox: connected for live transcription");
+            Arc::new(SonioxProvider::new(session, local))
+        }
+        Err(why) => {
+            warn!("Soniox: {}", why);
+            Arc::new(SonioxProvider::local_only(why, local))
+        }
+    }
+}
+
+/// Whether Soniox can be used now: the cloud switch is on and a key is saved.
+async fn soniox_usable() -> Result<(), String> {
+    if !crate::cloud::cloud_allowed() {
+        return Err("Soniox is chosen but sending data to cloud services is off".to_string());
+    }
+    let key = crate::secrets::get_async(crate::secrets::account(super::soniox::KEY_SCOPE, super::soniox::KEY_PROVIDER)).await.ok().flatten();
+    if key.map_or(true, |k| k.trim().is_empty()) {
+        return Err("Soniox is chosen but no Soniox key is saved".to_string());
+    }
+    Ok(())
+}
+
+async fn loaded_parakeet() -> Result<Arc<crate::parakeet_engine::ParakeetEngine>, String> {
+    let engine = crate::parakeet_engine::commands::PARAKEET_ENGINE.lock().ok().and_then(|g| g.as_ref().cloned());
+    match engine {
+        Some(engine) if engine.is_model_loaded().await => Ok(engine),
+        _ => Err("The local speech model is not loaded".to_string()),
+    }
 }

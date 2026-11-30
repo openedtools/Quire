@@ -698,7 +698,7 @@ mod splitting_tests {
         for provider in [LLMProvider::Ollama, LLMProvider::BuiltInAI, LLMProvider::CustomOpenAI] {
             assert!(splits_long_transcripts(&provider), "{provider:?}");
         }
-        for provider in [LLMProvider::OpenAI, LLMProvider::Claude, LLMProvider::Groq, LLMProvider::OpenRouter] {
+        for provider in [LLMProvider::OpenAI, LLMProvider::Claude, LLMProvider::Groq, LLMProvider::OpenRouter, LLMProvider::Gemini] {
             assert!(!splits_long_transcripts(&provider), "{provider:?}");
         }
     }

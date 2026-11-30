@@ -183,8 +183,9 @@ pub const KEY_COLUMNS: &[(&str, &str, &str)] = &[
     ("settings", "openRouterApiKey", "summary:openrouter"),
 ];
 
-/// Key columns nothing uses (the removed cloud transcription options, PC3, and Gemini, which was
-/// never wired up): cleared, not moved, so no key sits in the credential store that the app
+/// Key columns nothing uses (the removed cloud transcription options, PC3) and the old upstream
+/// Gemini column, whose key was never used (Gemini keys typed since Q1 go straight to the
+/// credential store): cleared, not moved, so no key sits in the credential store that the app
 /// could never use or remove.
 pub const CLEARED_COLUMNS: &[(&str, &str)] = &[
     ("settings", "geminiApiKey"),
