@@ -47,6 +47,11 @@ export function formatClock(seconds: number): string {
   return h > 0 ? `[${h}:${two(m)}:${two(s)}]` : `[${two(m)}:${two(s)}]`;
 }
 
+/** A closing section tag inside the content must not end its section early. */
+function fence(text: string): string {
+  return text.replace(/<\/(my_notes|transcript)>/gi, '</ $1>');
+}
+
 export function buildCopyForAI({ title, date, notes, lines, speakerNames }: CopyForAIInput): string {
   const speakers: string[] = [];
   for (const line of lines) {
@@ -58,10 +63,10 @@ export function buildCopyForAI({ title, date, notes, lines, speakerNames }: Copy
     .filter((line) => line.text.trim())
     .map((line) => {
       const time = line.start == null ? '' : `${formatClock(line.start)} `;
-      return `${time}${speakerPrefix(line.speaker, speakerNames)}${line.text.trim()}`;
+      return `${time}${speakerPrefix(line.speaker, speakerNames)}${fence(line.text.trim())}`;
     })
     .join('\n');
-  const myNotes = notes?.trim() ? notes.trim() : '(No notes were taken.)';
+  const myNotes = notes?.trim() ? fence(notes.trim()) : '(No notes were taken.)';
   const when = date.toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'short' });
 
   return [

@@ -58,10 +58,9 @@ export function TranscriptPanel({
       <div className="sticky top-0 z-10 bg-paper p-4 border-line">
         <div className="flex flex-col space-y-3">
           <div className="flex  flex-col space-y-2">
-            <div className="relative flex justify-center  items-center space-x-2">
-              <div className="absolute left-0">
-                <HideTranscriptButton />
-              </div>
+            <div className="flex items-center gap-2">
+              <HideTranscriptButton />
+              <div className="flex min-w-0 flex-1 justify-center">
               <ButtonGroup>
                 {transcripts?.length > 0 && (
                   <Button
@@ -90,6 +89,7 @@ export function TranscriptPanel({
                   </Button>
                 }
               </ButtonGroup>
+              </div>
             </div>
           </div>
         </div>

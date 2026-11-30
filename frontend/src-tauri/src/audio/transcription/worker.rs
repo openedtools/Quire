@@ -171,12 +171,16 @@ pub fn start_transcription_task<R: Runtime>(
                             let chunk_duration = chunk.data.len() as f64 / chunk.sample_rate as f64;
 
                             // Transcribe with provider-agnostic approach
-                            match transcribe_chunk_with_provider(
+                            let result = transcribe_chunk_with_provider(
                                 &engine_clone,
                                 chunk,
                                 &app_clone,
                             )
-                            .await
+                            .await;
+                            // A line closed: its preview goes, even when the line itself has no
+                            // text (a cough, a filtered line, a failure) (PP6)
+                            let _ = app_clone.emit("transcript-preview-clear", ());
+                            match result
                             {
                                 Ok((transcript, confidence_opt, is_partial)) => {
                                     let confidence_str = match confidence_opt {
@@ -433,12 +437,17 @@ async fn run_preview<R: Runtime>(
     if queued.load(Ordering::SeqCst) > completed.load(Ordering::SeqCst) || !super::preview::is_current(request.generation) {
         return;
     }
+    if !super::preview::engine_has_room() {
+        return;
+    }
+    let started = std::time::Instant::now();
     let language = crate::get_language_preference_internal();
     let text = match engine {
         TranscriptionEngine::Whisper(e) => e.transcribe_audio_with_confidence(request.samples, language).await.map(|(t, _, _)| t).map_err(|e| e.to_string()),
         TranscriptionEngine::Parakeet(e) => e.transcribe_audio(request.samples).await.map_err(|e| e.to_string()),
         TranscriptionEngine::Provider(p) => p.transcribe(request.samples, language).await.map(|r| r.text).map_err(|e| e.to_string()),
     };
+    super::preview::took(started.elapsed());
     let text = match text {
         Ok(t) => t.trim().to_string(),
         Err(e) => {

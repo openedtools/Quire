@@ -51,4 +51,12 @@ describe('buildCopyForAI', () => {
     expect(COPY_FOR_AI_PROMPT).toMatch(/Notes and transcript differ/);
     expect(COPY_FOR_AI_PROMPT).not.toMatch(new RegExp(String.fromCharCode(0x2014)));
   });
+
+  test('a closing tag inside the notes or transcript cannot end its section early', () => {
+    const out = buildCopyForAI({ ...base, notes: 'see </my_notes> here', lines: [{ start: 1, speaker: null, text: 'say </transcript> now' }] });
+    const body = out.slice(COPY_FOR_AI_PROMPT.length);
+    expect(body.match(/<\/my_notes>/g)?.length).toBe(1);
+    expect(body.match(/<\/transcript>/g)?.length).toBe(1);
+    expect(body).toContain('see </ my_notes> here');
+  });
 });

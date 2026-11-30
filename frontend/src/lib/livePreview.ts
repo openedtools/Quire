@@ -50,6 +50,10 @@ export function useLivePreview(isRecording: boolean): LivePreview | null {
     listen('transcript-update', () => setPreview((p) => nextPreview(p, { kind: 'final' })))
       .then(keep)
       .catch(() => {});
+    // A line closed with no text (a cough, a filtered line): its preview goes too
+    listen('transcript-preview-clear', () => setPreview((p) => nextPreview(p, { kind: 'final' })))
+      .then(keep)
+      .catch(() => {});
     return () => {
       cancelled = true;
       offs.forEach((off) => off());

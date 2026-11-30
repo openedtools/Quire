@@ -129,14 +129,21 @@ function SessionNotes({ sessionId }: { sessionId: string | null }) {
     [sessionId],
   );
   const { schedule, status } = useDebouncedSave(save, 500);
+  // The latest text typed, so Copy and Ask never wait for the save
+  const latest = useRef<string | null>(null);
+  const onChange = useCallback((content: NotesContent) => {
+    latest.current = content.markdown;
+    schedule(content);
+  }, [schedule]);
   const getLiveNotes = useCallback(
-    async () => (sessionId ? (await indexedDBService.getLiveNotes(sessionId))?.markdown : undefined),
+    async () => latest.current ?? (sessionId ? (await indexedDBService.getLiveNotes(sessionId))?.markdown : undefined),
     [sessionId],
   );
 
   useEffect(() => {
     let cancelled = false;
     setInitial(null);
+    latest.current = null;
     if (!sessionId) return;
     indexedDBService.getLiveNotes(sessionId)
       .then((notes) => { if (!cancelled) setInitial({ blocks: parseBlocks(notes?.blocks) }); })
@@ -149,7 +156,7 @@ function SessionNotes({ sessionId }: { sessionId: string | null }) {
       <LiveNotesTitle getNotes={getLiveNotes} />
       <NotesHeader status={status} hint="Saved as you type. The summary builds on them." />
       <div className="flex-1 overflow-y-auto px-2 pb-6">
-        {sessionId && initial && <NotesEditor key={sessionId} initialBlocks={initial.blocks} onChange={schedule} />}
+        {sessionId && initial && <NotesEditor key={sessionId} initialBlocks={initial.blocks} onChange={onChange} />}
         {!sessionId && <p className="px-4 text-sm text-ink-muted">Notes open when the recording starts.</p>}
       </div>
       <AskBox getLiveNotes={getLiveNotes} />

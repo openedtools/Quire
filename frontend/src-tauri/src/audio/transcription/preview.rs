@@ -8,6 +8,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 use tokio::sync::Notify;
 
 /// Sample rate of the audio the pipeline hands over
@@ -36,6 +37,25 @@ static ENABLED: AtomicBool = AtomicBool::new(true);
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 static SLOT: Mutex<Option<PreviewRequest>> = Mutex::new(None);
 static WAKE: LazyLock<Notify> = LazyLock::new(Notify::new);
+/// When the last preview finished and how long it took
+static LAST_RUN: Mutex<Option<(Instant, Duration)>> = Mutex::new(None);
+
+/// A preview already running cannot be stopped, so a final line can wait for it. To keep that
+/// rare on a slow engine, the next preview waits twice as long as the last one took: previews
+/// then use at most about a third of the engine's time.
+pub fn room_after(since_last: Duration, last_took: Duration) -> bool {
+    since_last >= last_took * 2
+}
+
+pub fn engine_has_room() -> bool {
+    LAST_RUN.lock().ok().and_then(|l| *l).map_or(true, |(at, took)| room_after(at.elapsed(), took))
+}
+
+pub fn took(duration: Duration) {
+    if let Ok(mut last) = LAST_RUN.lock() {
+        *last = Some((Instant::now(), duration));
+    }
+}
 
 /// "Show words as they are spoken", read when a recording starts.
 pub fn set_enabled(on: bool) {
@@ -49,6 +69,7 @@ pub fn enabled() -> bool {
 /// A new recording: nothing pending.
 pub fn reset() {
     GENERATION.fetch_add(1, Ordering::SeqCst);
+    LAST_RUN.lock().map(|mut l| *l = None).ok();
     SLOT.lock().map(|mut s| *s = None).ok();
 }
 
@@ -116,6 +137,14 @@ mod tests {
         offer(6.0, vec![0.4; 5]);
         assert!(take().is_none(), "nothing is offered when the setting is off");
         set_enabled(true);
+    }
+
+    #[test]
+    fn a_slow_engine_previews_less_often() {
+        let took = Duration::from_millis(900);
+        assert!(!room_after(Duration::from_millis(1000), took));
+        assert!(room_after(Duration::from_millis(1800), took));
+        assert!(room_after(Duration::from_millis(100), Duration::from_millis(40)), "a fast engine is barely held back");
     }
 
     #[test]

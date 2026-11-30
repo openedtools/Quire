@@ -269,7 +269,7 @@ export default function Home() {
               style={{ left: recordingState.isRecording ? (transcriptHidden ? '2.25rem' : 0) : 0, right: 'var(--live-right)' }}
             >
               <div className="flex justify-center">
-                <div className="w-2/3 max-w-[750px] flex flex-col items-center gap-3">
+                <div className="w-2/3 min-w-[11rem] max-w-[750px] flex flex-col items-center gap-3">
                   {!recordingState.isRecording && <TranscriptOnlySwitch />}
                   {!recordingState.isRecording && (
                     <button
