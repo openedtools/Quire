@@ -3,7 +3,7 @@ import { HomeHills, RecordingHills } from '@/components/Landscape';
 import { Lightbulb } from 'lucide-react';
 import { requestThoughts } from '@/lib/thoughts';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, type CSSProperties } from 'react';
 import { RecordingControls } from '@/components/RecordingControls';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { usePermissionCheck } from '@/hooks/usePermissionCheck';
@@ -20,6 +20,7 @@ import { useRecordingStop } from '@/hooks/useRecordingStop';
 import { useTranscriptRecovery } from '@/hooks/useTranscriptRecovery';
 import { TranscriptRecovery } from '@/components/TranscriptRecovery';
 import { LiveNotesPanel } from '@/components/Notes/NotesPanels';
+import { HideTranscriptContext, ShowTranscriptTab, SplitSeparator, useSplitLayout } from '@/components/MeetingDetails/useSplitLayout';
 import { indexedDBService } from '@/services/indexedDBService';
 import { toast } from 'sonner';
 import { useRouter } from 'next/navigation';
@@ -184,6 +185,13 @@ export default function Home() {
     }
   }, [recordingState.isRecording]);
 
+  // Transcript and notes share one divider while recording, and the transcript can be hidden (PP1)
+  const split = useSplitLayout('live', 0.6);
+  const transcriptHidden = recordingState.isRecording && split.hidden;
+  // Recording controls sit under the transcript, or under the notes when the transcript is hidden
+  const liveLeft = recordingState.isRecording ? `${split.ratio * 100}%` : '100%';
+  const liveRight = !recordingState.isRecording || transcriptHidden ? '0px' : `${(1 - split.ratio) * 100}%`;
+
   // Computed values using global status
   const isProcessingStop = status === RecordingStatus.PROCESSING_TRANSCRIPTS || isProcessing;
 
@@ -205,12 +213,28 @@ export default function Home() {
         onDelete={deleteRecoverableMeeting}
         onLoadPreview={loadMeetingTranscripts}
       />
-      <div className="relative flex flex-1 overflow-hidden">
-        <TranscriptPanel
-          isProcessingStop={isProcessingStop}
-          isStopping={isStopping}
-          showModal={showModal}
-        />
+      <div
+        ref={split.containerRef}
+        data-testid={recordingState.isRecording ? 'meeting-split' : undefined}
+        className="relative flex flex-1 overflow-hidden"
+        style={{ '--live-left': liveLeft, '--live-right': liveRight } as CSSProperties}
+        {...(recordingState.isRecording ? split.containerProps : {})}
+      >
+        {transcriptHidden && <ShowTranscriptTab onShow={() => split.setHidden(false)} />}
+        <HideTranscriptContext.Provider value={recordingState.isRecording ? () => split.setHidden(true) : null}>
+          <div
+            role="region"
+            aria-label="Live transcript"
+            className={transcriptHidden ? 'hidden' : 'flex min-w-0 flex-shrink-0'}
+            style={{ width: recordingState.isRecording ? `${split.ratio * 100}%` : '100%' }}
+          >
+            <TranscriptPanel
+              isProcessingStop={isProcessingStop}
+              isStopping={isStopping}
+              showModal={showModal}
+            />
+          </div>
+        </HideTranscriptContext.Provider>
 
         {/* The iPhone's landscapes (PL6): sage hills in the corner at rest, terracotta hills while recording */}
         {!recordingState.isRecording && (
@@ -219,27 +243,32 @@ export default function Home() {
             style={{ left: sidebarCollapsed ? '4rem' : '16rem' }}
           />
         )}
-        {recordingState.isRecording && (
+        {recordingState.isRecording && !transcriptHidden && (
           <RecordingHills
-            className="fixed bottom-0 z-0 h-44 transition-[left] duration-300"
-            style={{ left: sidebarCollapsed ? '4rem' : '16rem', width: `calc(100vw - ${sidebarCollapsed ? '4rem' : '16rem'} - 380px)` }}
+            className="pointer-events-none absolute bottom-0 left-0 z-0 h-44"
+            style={{ width: 'var(--live-left)' }}
           />
         )}
 
-        {/* My notes beside the live transcript (spec F-NOTE-1) */}
-        {recordingState.isRecording && <LiveNotesPanel />}
+        {/* My notes beside the live transcript (spec F-NOTE-1), with a divider between them (PP1) */}
+        {recordingState.isRecording && !transcriptHidden && (
+          <SplitSeparator ratio={split.ratio} className="flex" {...split.separatorProps} />
+        )}
+        {recordingState.isRecording && (
+          <div className={`flex min-w-0 flex-1 ${transcriptHidden ? 'pb-36' : ''}`}>
+            <LiveNotesPanel />
+          </div>
+        )}
 
         {/* Recording controls - only show when permissions are granted or already recording and not showing status messages */}
         {(hasMicrophone || isRecording) &&
           status !== RecordingStatus.PROCESSING_TRANSCRIPTS &&
           status !== RecordingStatus.SAVING && (
-            <div className={`fixed bottom-12 left-0 z-10 ${recordingState.isRecording ? 'right-[380px]' : 'right-0'}`}>
-              <div
-                className="flex justify-center pl-8 transition-[margin] duration-300"
-                style={{
-                  marginLeft: sidebarCollapsed ? '4rem' : '16rem'
-                }}
-              >
+            <div
+              className="absolute bottom-12 z-10"
+              style={{ left: recordingState.isRecording ? (transcriptHidden ? '2.25rem' : 0) : 0, right: 'var(--live-right)' }}
+            >
+              <div className="flex justify-center">
                 <div className="w-2/3 max-w-[750px] flex flex-col items-center gap-3">
                   {!recordingState.isRecording && <TranscriptOnlySwitch />}
                   {!recordingState.isRecording && (

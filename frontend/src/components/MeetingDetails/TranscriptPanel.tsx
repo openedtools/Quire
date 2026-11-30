@@ -5,6 +5,7 @@ import { Transcript, TranscriptSegmentData } from '@/types';
 import { TranscriptView } from '@/components/TranscriptView';
 import { VirtualizedTranscriptView } from '@/components/VirtualizedTranscriptView';
 import { TranscriptButtonGroup } from './TranscriptButtonGroup';
+import { HideTranscriptButton } from './useSplitLayout';
 import { AudioStatus } from './AudioStatus';
 import { useMemo } from 'react';
 
@@ -71,6 +72,9 @@ export function TranscriptPanel({
     <div className="flex h-full min-w-0 w-full bg-paper flex-col relative @container">
       {/* Title area */}
       <div className="p-4 border-b border-line">
+        <div className="flex items-center gap-2">
+        <HideTranscriptButton />
+        <div className="min-w-0 flex-1">
         <TranscriptButtonGroup
           transcriptCount={usePagination ? (totalCount ?? convertedSegments.length) : (transcripts?.length || 0)}
           onCopyTranscript={onCopyTranscript}
@@ -79,6 +83,8 @@ export function TranscriptPanel({
           meetingFolderPath={meetingFolderPath}
           onRefetchTranscripts={onRefetchTranscripts}
         />
+        </div>
+        </div>
         {meetingId && meetingFolderPath && <AudioStatus meetingId={meetingId} />}
       </div>
 

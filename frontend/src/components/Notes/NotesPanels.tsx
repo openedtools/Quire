@@ -86,7 +86,7 @@ export function LiveNotesPanel() {
 function TargetMeetingNotes({ meetingId }: { meetingId: string }) {
   const getLiveNotes = useCallback(async () => (await loadMeetingNotes(meetingId))?.body_markdown, [meetingId]);
   return (
-    <aside aria-label="My notes" className="flex h-full w-[380px] flex-shrink-0 flex-col border-l border-line bg-paper">
+    <aside aria-label="My notes" className="flex h-full w-full min-w-0 flex-col bg-paper">
       <div className="px-6 pt-4">
         <h2 className="text-lg text-ink">My notes</h2>
       </div>
@@ -123,7 +123,7 @@ function SessionNotes({ sessionId }: { sessionId: string | null }) {
   }, [sessionId]);
 
   return (
-    <aside aria-label="My notes" className="flex h-full w-[380px] flex-shrink-0 flex-col border-l border-line bg-paper">
+    <aside aria-label="My notes" className="flex h-full w-full min-w-0 flex-col bg-paper">
       <div className="px-6 pt-4">
         <h2 className="text-lg text-ink">My notes</h2>
       </div>
