@@ -10,6 +10,7 @@ import { usePermissionCheck } from '@/hooks/usePermissionCheck';
 import { ModalType } from '@/hooks/useModalState';
 import { useIsLinux } from '@/hooks/usePlatform';
 import { useMemo } from 'react';
+import { useLivePreview } from '@/lib/livePreview';
 import { HideTranscriptButton } from '@/components/MeetingDetails/useSplitLayout';
 
 /**
@@ -37,6 +38,7 @@ export function TranscriptPanel({
   const { isRecording, isPaused } = useRecordingState();
   const { checkPermissions, isChecking, hasSystemAudio, hasMicrophone } = usePermissionCheck();
   const isLinux = useIsLinux();
+  const livePreview = useLivePreview(isRecording);
 
   // Convert transcripts to segments for virtualized view
   const segments = useMemo(() =>
@@ -116,6 +118,7 @@ export function TranscriptPanel({
               isProcessing={isProcessingStop}
               isStopping={isStopping}
               enableStreaming={isRecording}
+              livePreview={livePreview}
               showConfidence={true}
             />
           </div>

@@ -99,6 +99,26 @@ impl ContinuousVadProcessor {
         self
     }
 
+    /// Live preview (plan PP6): how much of the open line has not been handed over yet.
+    pub fn open_speech_len(&self) -> usize {
+        if !self.in_speech {
+            return 0;
+        }
+        self.session.get_current_speech().len().saturating_sub(self.emitted_in_speech)
+    }
+
+    /// Live preview (plan PP6): the open line's audio not yet handed over, and when it started
+    /// (seconds from the start of the recording). `None` between lines.
+    pub fn open_speech(&self) -> Option<(f64, Vec<f32>)> {
+        if !self.in_speech {
+            return None;
+        }
+        let active = self.session.get_current_speech();
+        let samples = active.get(self.emitted_in_speech..).filter(|s| !s.is_empty())?.to_vec();
+        let start = (self.speech_start_sample + self.emitted_in_speech) as f64 / VAD_SAMPLE_RATE as f64;
+        Some((start, samples))
+    }
+
     /// Process incoming audio samples and return any complete speech segments
     /// Handles resampling from input sample rate to 16kHz for VAD processing
     pub fn process_audio(&mut self, samples: &[f32]) -> Result<Vec<SpeechSegment>> {

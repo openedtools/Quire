@@ -124,3 +124,40 @@ async fn first_line_timing() {
     // log-ok: a word count of made-up speech
     println!("first segment transcribed in {} ms ({} words)", started.elapsed().as_millis(), text.split_whitespace().count());
 }
+
+/// Live words as they are spoken (PP6): while a run-on sentence is being said, the open line
+/// holds the audio so far and grows; between lines nothing is open.
+#[test]
+fn the_open_line_grows_while_speaking_and_is_empty_in_silence() {
+    let dir = tempfile::tempdir().unwrap();
+    let Some(speech) = speech_16k(dir.path(), RUN_ON) else {
+        eprintln!("no macOS `say`: skipped");
+        return;
+    };
+    // One second of silence, the speech, then two seconds of silence
+    let mut audio = with_lead(&speech);
+    audio.extend(std::iter::repeat(0.0f32).take(32000));
+    let mut vad = ContinuousVadProcessor::new(16000, 500).unwrap().with_max_segment_ms(14_000);
+    let mut lengths = Vec::new();
+    let mut starts = Vec::new();
+    for chunk in audio.chunks(9600) {
+        let closed = !vad.process_audio(chunk).unwrap().is_empty();
+        let len = vad.open_speech_len();
+        if let Some((start, samples)) = vad.open_speech() {
+            assert_eq!(samples.len(), len, "the snapshot is the open line");
+            starts.push(start);
+        }
+        lengths.push((closed, len));
+    }
+    assert_eq!(lengths[0].1, 0, "nothing open in the leading silence");
+    // From 2 s to 10 s in, speech is open and grows step by step
+    let during: Vec<usize> = lengths[4..17].iter().map(|(_, n)| *n).collect();
+    assert!(during.iter().all(|&n| n > 0), "open while speaking: {during:?}");
+    assert!(during.windows(2).all(|w| w[1] > w[0]), "it grows: {during:?}");
+    assert!(starts[0] > 0.5 && starts[0] < 1.6, "the open line starts with the speech, at {:.2} s", starts[0]);
+    // After a cut the open part starts again from the cut
+    let after_cut = lengths.iter().position(|(closed, _)| *closed).expect("the 14 s cut");
+    assert!(lengths[after_cut].1 < 2 * 9600, "the open part restarts after the cut: {}", lengths[after_cut].1);
+    // The trailing silence closes the last line
+    assert_eq!(lengths.last().unwrap().1, 0, "nothing open after the speech ends");
+}

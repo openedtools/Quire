@@ -1,7 +1,7 @@
 'use client';
 
 import { NamingSettings } from '@/components/NamingSettings';
-import { KeepModelReadySwitch } from '@/components/KeepModelReadySwitch';
+import { KeepModelReadySwitch, LivePreviewSwitch } from '@/components/KeepModelReadySwitch';
 import { ModelGuide } from '@/components/ModelGuide';
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { ArrowLeft, Settings2, Mic, Database as DatabaseIcon, FlaskConical, ShieldCheck, Cloud } from 'lucide-react';
@@ -131,6 +131,7 @@ export default function SettingsPage() {
                   setTranscriptModelConfig={setTranscriptModelConfig}
                 />
                 <KeepModelReadySwitch />
+                <LivePreviewSwitch />
                 <LanguageGuidance />
                 <ModelSources kinds={['parakeet', 'whisper']} title="Where the transcription models come from" />
               </section>

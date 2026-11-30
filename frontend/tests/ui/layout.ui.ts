@@ -141,3 +141,20 @@ test('recording: Copy notes + transcript is beside the live notes (PP4)', async 
   await page.getByRole('button', { name: 'Copy notes and transcript for another AI' }).click();
   await expect.poll(async () => (await copied(page))[0] ?? '').toContain('Ask about the deadline');
 });
+
+test('recording: words show as they are spoken, then the final line replaces them (PP6)', async ({ page }) => {
+  await open(page, '/');
+  await page.getByRole('main').getByRole('button', { name: 'Start recording' }).click();
+  const gotIt = page.getByRole('button', { name: 'Got it' });
+  if (await gotIt.isVisible().catch(() => false)) await gotIt.click();
+  const emit = (event: string, payload: unknown) => page.evaluate(([e, p]) => (window as unknown as { __emit: (e: string, p: unknown) => void }).__emit(e as string, p), [event, payload] as const);
+  const live = page.getByRole('region', { name: 'Live transcript' });
+  await emit('transcript-preview', { text: 'The benches by the', audio_start_time: 2, generation: 7 });
+  await expect(live.getByTestId('live-preview')).toHaveText(/The benches by the/);
+  await emit('transcript-preview', { text: 'The benches by the pond need paint', audio_start_time: 2, generation: 7 });
+  await expect(live.getByTestId('live-preview')).toHaveText(/The benches by the pond need paint/);
+  await shot(page, '34-recording-live-preview');
+  await emit('transcript-update', { text: 'The benches by the pond need paint.', timestamp: '10:00:02', source: 'Audio', sequence_id: 1, chunk_start_time: 2, is_partial: false, confidence: 0.9, audio_start_time: 2, audio_end_time: 5, duration: 3 });
+  await expect(live.getByTestId('live-preview')).toHaveCount(0);
+  await expect(live.getByText('The benches by the pond need paint.')).toBeVisible();
+});

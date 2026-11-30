@@ -55,6 +55,14 @@ pub fn start_transcription_task<R: Runtime>(
     tokio::spawn(async move {
         info!("🚀 Starting optimized parallel transcription task - guaranteeing zero chunk loss");
         super::backlog::reset();
+        // "Show words as they are spoken" (PP6), on unless turned off
+        super::preview::reset();
+        super::preview::set_enabled(
+            crate::audio::recording_preferences::load_recording_preferences(&app)
+                .await
+                .map(|p| p.live_preview)
+                .unwrap_or(true),
+        );
 
         // Initialize transcription engine (Whisper or Parakeet based on config)
         let transcription_engine = match super::engine::get_or_init_transcription_engine(&app).await {
@@ -119,10 +127,19 @@ pub fn start_transcription_task<R: Runtime>(
                 }
 
                 loop {
-                    // Try to get a chunk to process
-                    let chunk = {
+                    // Try to get a chunk to process. Final lines always come first; a live
+                    // preview (PP6) runs only when none is waiting.
+                    let next = {
                         let mut receiver = work_receiver_clone.lock().await;
-                        receiver.recv().await
+                        tokio::select! {
+                            biased;
+                            chunk = receiver.recv() => Some(chunk),
+                            _ = super::preview::wait() => None,
+                        }
+                    };
+                    let Some(chunk) = next else {
+                        run_preview(&engine_clone, &app_clone, &chunks_queued_clone, &chunks_completed_clone).await;
+                        continue;
                     };
 
                     match chunk {
@@ -402,6 +419,40 @@ pub fn start_transcription_task<R: Runtime>(
         super::backlog::reset();
         info!("✅ Parallel transcription task completed - all workers finished, ready for model unload");
     })
+}
+
+/// Transcribe the newest live preview (PP6) and emit it, unless a final line is waiting or the
+/// line closed meanwhile. Failures are quiet: the final line follows anyway.
+async fn run_preview<R: Runtime>(
+    engine: &TranscriptionEngine,
+    app: &AppHandle<R>,
+    queued: &AtomicU64,
+    completed: &AtomicU64,
+) {
+    let Some(request) = super::preview::take() else { return };
+    if queued.load(Ordering::SeqCst) > completed.load(Ordering::SeqCst) || !super::preview::is_current(request.generation) {
+        return;
+    }
+    let language = crate::get_language_preference_internal();
+    let text = match engine {
+        TranscriptionEngine::Whisper(e) => e.transcribe_audio_with_confidence(request.samples, language).await.map(|(t, _, _)| t).map_err(|e| e.to_string()),
+        TranscriptionEngine::Parakeet(e) => e.transcribe_audio(request.samples).await.map_err(|e| e.to_string()),
+        TranscriptionEngine::Provider(p) => p.transcribe(request.samples, language).await.map(|r| r.text).map_err(|e| e.to_string()),
+    };
+    let text = match text {
+        Ok(t) => t.trim().to_string(),
+        Err(e) => {
+            log::debug!("Live preview skipped: {}", e);
+            return;
+        }
+    };
+    if text.is_empty() || !super::preview::is_current(request.generation) {
+        return;
+    }
+    let update = super::preview::PreviewUpdate { text, audio_start_time: request.start_secs, generation: request.generation };
+    if let Err(e) = app.emit("transcript-preview", &update) {
+        warn!("Failed to emit a live preview: {}", e);
+    }
 }
 
 /// Transcribe audio chunk using the appropriate provider (Whisper, Parakeet, or trait-based)
