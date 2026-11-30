@@ -142,6 +142,12 @@ test('recording: Copy notes + transcript is beside the live notes (PP4)', async 
   await expect.poll(async () => (await copied(page))[0] ?? '').toContain('Ask about the deadline');
 });
 
+/** The page subscribes to events asynchronously; firing before it has would be lost. */
+async function waitForListener(page: Page, event: string) {
+  await expect.poll(() => page.evaluate((e) => ((window as unknown as { __mockArgs: [string, { event?: string }][] }).__mockArgs)
+    .some(([c, a]) => c === 'plugin:event|listen' && a?.event === e), event)).toBe(true);
+}
+
 test('recording: words show as they are spoken, then the final line replaces them (PP6)', async ({ page }) => {
   await open(page, '/');
   await page.getByRole('main').getByRole('button', { name: 'Start recording' }).click();
@@ -149,6 +155,7 @@ test('recording: words show as they are spoken, then the final line replaces the
   if (await gotIt.isVisible().catch(() => false)) await gotIt.click();
   const emit = (event: string, payload: unknown) => page.evaluate(([e, p]) => (window as unknown as { __emit: (e: string, p: unknown) => void }).__emit(e as string, p), [event, payload] as const);
   const live = page.getByRole('region', { name: 'Live transcript' });
+  await waitForListener(page, 'transcript-preview');
   await emit('transcript-preview', { text: 'The benches by the', audio_start_time: 2, generation: 7 });
   await expect(live.getByTestId('live-preview')).toHaveText(/The benches by the/);
   await emit('transcript-preview', { text: 'The benches by the pond need paint', audio_start_time: 2, generation: 7 });
@@ -166,6 +173,7 @@ test('recording: a preview goes when its line ends with no text (PP6)', async ({
   if (await gotIt.isVisible().catch(() => false)) await gotIt.click();
   const emit = (event: string, payload: unknown) => page.evaluate(([e, p]) => (window as unknown as { __emit: (e: string, p: unknown) => void }).__emit(e as string, p), [event, payload] as const);
   const live = page.getByRole('region', { name: 'Live transcript' });
+  await waitForListener(page, 'transcript-preview-clear');
   await emit('transcript-preview', { text: 'Thank you', audio_start_time: 9, generation: 3 });
   await expect(live.getByTestId('live-preview')).toBeVisible();
   await emit('transcript-preview-clear', null);
