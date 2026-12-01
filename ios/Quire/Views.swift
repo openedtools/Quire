@@ -609,6 +609,9 @@ func subtitle(_ note: Note) -> String {
 }
 
 struct MeetingView: View {
+    // What Copy puts in a transcript (2026-12-01), observed so the copied text follows the choice
+    @AppStorage(copyTimestampsKey) private var copyTimestamps = true
+    @AppStorage(copySpeakersKey) private var copySpeakers = true
     @Environment(ContinueRequest.self) private var continueRequest
     // Observed so the model's name and reasons follow a change in Settings
     @AppStorage(cloudAllowedKey) private var cloudOn = false
@@ -657,7 +660,7 @@ struct MeetingView: View {
     /// The text of the open tab, for one-tap copy
     private var sectionText: (text: String, what: String) {
         switch tab {
-        case 0: (transcriptText(current.segments ?? [], speakerName: { $0 == nil ? nil : speakerName($0) }), "transcript")
+        case 0: (transcriptText(current.segments ?? [], timestamps: copyTimestamps, speakers: copySpeakers, speakerName: { $0 == nil ? nil : speakerName($0) }), "transcript")
         case 1: (bodySections(current.note.body).summary ?? "", isThoughts(current.note) ? "prompt" : "summary")
         default: (bodySections(current.note.body).notes ?? "", "notes")
         }
@@ -675,6 +678,7 @@ struct MeetingView: View {
                     SectionTabs(selection: $tab, titles: ["Transcript", isThoughts(current.note) ? "Prompt" : "Summary", "Notes"])
                     HStack {
                         Spacer()
+                        if tab == 0 { CopyChoices() }
                         CopyButton(text: sectionText.text, what: sectionText.what)
                     }
                     switch tab {

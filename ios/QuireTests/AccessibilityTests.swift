@@ -103,3 +103,18 @@ private func desktopTokens() throws -> (light: [String: [Double]], dark: [String
     let text = transcriptText(segments) { $0 == 1 ? "Alex Rivera" : nil }
     #expect(text == "[00:00] Alex Rivera: Welcome to the pond committee.\n[01:05] Benches by Friday.")
 }
+
+// ===== Copy options (the owner's request, 2026-12-01) =====
+
+@Test func aCopiedTranscriptCanLeaveOutTimesAndSpeakers() {
+    let segments = [
+        Segment(id: "seg-1", start: 0, end: 4, speaker: 1, text: "Welcome to the pond committee."),
+        Segment(id: "seg-2", start: 65, end: 70, speaker: nil, text: "Benches by Friday."),
+        Segment(id: "seg-3", start: 80, end: 82, speaker: 1, text: "   "),
+    ]
+    let name: (Int64?) -> String? = { $0 == 1 ? "Alex Rivera" : nil }
+    #expect(transcriptText(segments, speakerName: name) == "[00:00] Alex Rivera: Welcome to the pond committee.\n[01:05] Benches by Friday.", "the default is unchanged")
+    #expect(transcriptText(segments, timestamps: false, speakerName: name) == "Alex Rivera: Welcome to the pond committee.\nBenches by Friday.")
+    #expect(transcriptText(segments, speakers: false, speakerName: name) == "[00:00] Welcome to the pond committee.\n[01:05] Benches by Friday.")
+    #expect(transcriptText(segments, timestamps: false, speakers: false, speakerName: name) == "Welcome to the pond committee.\nBenches by Friday.", "just the words, no empty lines")
+}

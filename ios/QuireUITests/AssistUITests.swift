@@ -141,3 +141,47 @@ final class ContinueUITests: XCTestCase {
         XCTAssertEqual(lines.count, 2)
     }
 }
+
+/// Copy options (2026-12-01): the Transcript tab offers timestamps and speaker names for Copy.
+final class CopyOptionsUITests: XCTestCase {
+    @MainActor func testTheTranscriptCopyHasChoicesThatStick() throws {
+        let source = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("docs/vault-fixtures/canonical")
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent("vault-\(UUID().uuidString)")
+        try FileManager.default.copyItem(at: source, to: copy)
+        let app = XCUIApplication()
+        app.launchEnvironment["QUIRE_FRESH_DEFAULTS"] = "1"
+        app.launchEnvironment["QUIRE_VAULT_PATH"] = copy.path
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Garden Club"].waitForExistence(timeout: 10))
+        app.buttons.containing(.staticText, identifier: "Garden Club").firstMatch.tap()
+        app.staticTexts["Garden club budget"].tap()
+
+        let choices = app.buttons["Choose what to copy"]
+        XCTAssertTrue(choices.waitForExistence(timeout: 5), "beside Copy on the Transcript tab")
+        XCTAssertTrue(app.buttons["Copy the transcript"].exists, "Copy is still one tap")
+        func item(_ name: String) -> XCUIElement { app.switches[name].exists ? app.switches[name] : app.buttons[name] }
+
+        choices.tap()
+        XCTAssertTrue(item("Timestamps").waitForExistence(timeout: 3))
+        XCTAssertTrue(item("Speaker names").exists)
+        XCTAssertTrue(item("Timestamps").isSelected && item("Speaker names").isSelected, "both on, as copying always was")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "copy-choices"
+        shot.lifetime = .keepAlways
+        add(shot)
+        item("Timestamps").tap()
+
+        // The choice is kept: the menu shows timestamps off, speaker names still on
+        choices.tap()
+        XCTAssertTrue(item("Timestamps").waitForExistence(timeout: 3))
+        XCTAssertFalse(item("Timestamps").isSelected)
+        XCTAssertTrue(item("Speaker names").isSelected)
+        item("Timestamps").tap() // back to the default, which also closes the menu
+
+        // Not offered on the Summary tab
+        app.buttons["Summary"].tap()
+        XCTAssertFalse(app.buttons["Choose what to copy"].waitForExistence(timeout: 2))
+    }
+}

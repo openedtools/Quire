@@ -5,12 +5,42 @@ import SwiftUI
 import UIKit
 import VaultKit
 
-/// A transcript as plain text: one `[mm:ss] Speaker: text` line per segment
-func transcriptText(_ segments: [Segment], speakerName: (Int64?) -> String?) -> String {
-    segments.map { segment in
-        let name = speakerName(segment.speaker).map { "\($0): " } ?? ""
-        return "[\(clock(segment.start))] \(name)\(segment.text)"
+/// A transcript as plain text: one `[mm:ss] Speaker: text` line per segment. The time and the
+/// speaker can each be left out (the owner's request, 2026-12-01), down to just the words; empty
+/// lines are never copied.
+func transcriptText(_ segments: [Segment], timestamps: Bool = true, speakers: Bool = true, speakerName: (Int64?) -> String?) -> String {
+    segments.compactMap { segment in
+        let words = segment.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return nil }
+        let time = timestamps ? "[\(clock(segment.start))] " : ""
+        let name = speakers ? (speakerName(segment.speaker).map { "\($0): " } ?? "") : ""
+        return "\(time)\(name)\(segment.text)"
     }.joined(separator: "\n")
+}
+
+let copyTimestampsKey = "copyTimestamps"
+let copySpeakersKey = "copySpeakers"
+
+/// "Choose what to copy" beside Copy on the Transcript tab: timestamps and speaker names, kept
+/// between uses (on, as copying always was, until turned off).
+struct CopyChoices: View {
+    @AppStorage(copyTimestampsKey) private var timestamps = true
+    @AppStorage(copySpeakersKey) private var speakers = true
+
+    var body: some View {
+        Menu {
+            Toggle("Timestamps", isOn: $timestamps)
+            Toggle("Speaker names", isOn: $speakers)
+        } label: {
+            Image(systemName: "slider.horizontal.3")
+                .font(.subheadline.weight(.medium))
+                .padding(.horizontal, 10).padding(.vertical, 7)
+                .background(Theme.surface, in: Capsule())
+                .foregroundStyle(Theme.ink)
+        }
+        .accessibilityLabel("Choose what to copy")
+        .accessibilityHint("Timestamps and speaker names")
+    }
 }
 
 /// Copies `text` in one tap and says so for two seconds
