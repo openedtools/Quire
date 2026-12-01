@@ -96,7 +96,11 @@ export function TranscriptProvider({ children }: { children: ReactNode }) {
         unlistenRecordingStarted = await recordingService.onRecordingStarted(async () => {
           try {
             // Read before any await: the recording belongs to the meeting chosen when it started
-            const targetMeetingId = getRecordTarget()?.id;
+            const target = getRecordTarget();
+            // A folder left by an earlier recording whose save failed never belongs to this one
+            sessionStorage.removeItem('last_recording_folder_path');
+            const targetMeetingId = target?.id;
+            const continuing = target?.continue === true;
             // Generate unique meeting ID
             const meetingId = `meeting-${Date.now()}`;
             setCurrentMeetingId(meetingId);
@@ -121,6 +125,7 @@ export function TranscriptProvider({ children }: { children: ReactNode }) {
               savedToSQLite: false,
               folderPath: undefined, // Will update shortly
               targetMeetingId,
+              continuing,
             });
 
             // Synchronize meeting title to state (fixes tray stop title issue)

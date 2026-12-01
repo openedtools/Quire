@@ -763,6 +763,45 @@ Every release so far was "0.4.1" with a commit code in its tag, so neither the i
 * The version shows in Quire (sidebar foot, About), in Windows' installed apps list, and in the log file's first line. Older releases keep their names.
 * The next release is 0.5.0.
 
+## Fixes after Phase G (2026-12-01)
+
+The owner's report from Windows with Parakeet: words shown as a live draft sometimes never became a line. On this Mac the live path loses nothing: tests with a made-up monologue spoken by the Mac's voice (24.6 s, no pauses) show every second reaching the transcriber with and without the 14 s cuts and when stopping mid-sentence after a cut, and, with the real Parakeet model, every piece transcribed. One transcription worker holds the model exclusively, and the window keeps every line it receives. So the loss is a finished piece coming back empty or failing on that PC, which could not be seen because an installed Windows app had no log. Fixed (PR 8, released as quire-v0.4.1-76bc0f6):
+* **Words seen are kept.** When a finished piece comes back empty, fails, or finds the model unloaded, the last draft shown for that line becomes the line; final text always wins, and nothing is made up without a draft. A piece is no longer dropped silently when the model is not loaded.
+* **A log file** (`%LOCALAPPDATA%\com.openedtools.notes\logs\quire.log`; on a Mac `~/Library/Logs/com.openedtools.notes/quire.log`), at most about 10 MB, counts, timings and errors only.
+* **Soniox could not start.** The check before recording knew only Whisper and Parakeet; Soniox is ready when its Parakeet fallback is.
+
+## Phase C2. Continue recording
+
+Status: asked for by the owner on 2026-12-01 ("you can't continue a recording once you've stopped it; especially unhelpful for recording thoughts"), with four choices, all as recommended: Continue on the meeting page and on Home; a divider, times running on; the summary or prompt made again; with earlier audio already deleted, only the new audio kept. Desktop here (branch `enhance/quire-continue`); the iPhone follows in `plan-ios.md`.
+
+### What the research found
+* A recording is one session: the recorder writes its own folder and audio file, the window saves its lines as a new meeting at Stop, and finalizing decides retention once. A meeting has one audio file, which speaker detection, retranscription and retention rely on.
+* A notes-first meeting already points the next recording at an existing meeting through the record target and the usual auto-start; a continuation uses the same route and differs only at the save.
+
+### What was built
+* **C1, the save** (`continuation.rs`): the new part's lines follow the earlier ones on one timeline (from the end of the earlier audio, or of the last line when the audio is gone); a `meeting_parts` row records where the part starts and when it was recorded; its audio is joined to the meeting's file with FFmpeg, silence standing in for earlier audio already deleted so times and audio stay in step; the audio's state and deadline are worked out again from the latest stop, keeping the meeting's retention (Off deletes at once, as after a first recording). A transcript-only meeting continues transcript only, whatever Settings says. Only a meeting recorded on this computer can be continued.
+* **C2, the window:** Continue on the meeting page (meetings recorded here) and "Continue 'name'" on Home for the most recent recording; thoughts stay thoughts (no consent reminder); the save goes to the meeting, notes typed meanwhile join its notes, and the summary or prompt is made again from the whole transcript when automatic summaries are on; a "Continued at 14:05" divider marks each part.
+
+### Review record
+Independent review, fixed with tests:
+* **Enhance could have deleted earlier lines.** It replaces every line from the audio file, which for a continued meeting may hold silence or not every part; it is refused and hidden for continued meetings. Speaker detection is refused when silence stood in for deleted audio or a part's audio is kept apart.
+* **The transcript-only override could reach a later recording** after a start that failed early. It is now an argument of the start command, set and cleared within that one call.
+* **A part never starts before lines already there:** the later of the audio's end and the last line's end, with silence filling any gap in the join.
+* **The sweep cannot delete the audio being joined:** its old deadline is held until the new one is set; a refused deletion keeps the audio, as after a first recording.
+* **A part's own folder is removed only when it is safe:** after a successful join, inside a recordings folder, used by no meeting, and holding no audio pieces never merged; a join that fails keeps it and records where. A folder left by an earlier failed save can no longer be picked up.
+* **A reload no longer makes the summary again:** the page address loses its "continued" mark once the summary starts.
+* **Smaller items:**
+  * Home offers the most recent recording, not the most recently edited meeting.
+  * Soniox's speaker numbers are cleared.
+  * A failed join leaves no temporary file.
+  * The Continue button has a spoken label.
+
+### Known limits
+* Speakers are not detected again for a continued part: its lines stay unlabelled until named (or detected from the Speakers menu when all its audio is there), so names already given are never lost.
+* A summary edited by hand is made again too, when automatic summaries are on (the owner's choice).
+* Each continuation re-encodes the meeting's audio once, at a good bitrate.
+* A continuation interrupted by a crash is offered by recovery as its own meeting, not added to the earlier one; nothing is lost.
+
 ## Deviations from this plan (recorded as the work proceeds)
 
 | WP | Plan said | What was done | Why |

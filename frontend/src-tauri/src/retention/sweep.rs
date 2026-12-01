@@ -154,6 +154,64 @@ async fn delete_and_record(pool: &SqlitePool, audio: &MeetingAudio, roots: &[Pat
     }
 }
 
+/// A meeting continued with a new part (the owner's request, 2026-12-01): its audio is worked out
+/// again from the latest stop. It keeps the retention it was given; the audio, now the earlier
+/// part joined with the new one, is "present" and its deadline counts from `now`; with Off it is
+/// deleted at once, as after a first recording. A meeting never finalized is finalized instead.
+pub async fn refinalize(pool: &SqlitePool, meeting_id: &str, roots: &[PathBuf], now: DateTime<Utc>) -> Result<FinalizeOutcome, sqlx::Error> {
+    let Some(audio) = meeting_audio(pool, meeting_id).await? else {
+        return Ok(FinalizeOutcome::default());
+    };
+    let Some(retention) = audio.retention else {
+        return finalize(pool, meeting_id, roots, now, None).await;
+    };
+    let Some(folder) = audio.folder.clone() else {
+        return Ok(FinalizeOutcome { audio_state: audio.state, ..Default::default() });
+    };
+    let (reach, has_audio) = {
+        let path = PathBuf::from(&folder);
+        tokio::task::spawn_blocking(move || (files::reach(&path), files::has_audio(&path)))
+            .await
+            .unwrap_or((files::Reach::Unreachable, false))
+    };
+    if reach == files::Reach::Unreachable {
+        return Ok(FinalizeOutcome { audio_state: audio.state, ..Default::default() });
+    }
+    let state = if has_audio && audio.mode != "transcript_only" { "present" } else if audio.state == "deleted" { "deleted" } else { "none" };
+    sqlx::query(
+        "UPDATE meetings SET audio_state = ?, finalized_at = ?, audio_expires_at = ?, delete_requested_at = NULL,
+           audio_deleted_at = CASE WHEN ? = 'present' THEN NULL ELSE audio_deleted_at END
+         WHERE id = ?",
+    )
+    .bind(state)
+    .bind(now.to_rfc3339())
+    .bind(if state == "present" { retention.deadline(now).map(|t| t.to_rfc3339()) } else { None })
+    .bind(state)
+    .bind(meeting_id)
+    .execute(pool)
+    .await?;
+    let mut outcome = FinalizeOutcome { finalized: true, retention: Some(retention), audio_state: state.to_string(), ..Default::default() };
+    if retention == Retention::Off && state == "present" {
+        let audio = meeting_audio(pool, meeting_id).await?.expect("meeting exists");
+        match delete_and_record(pool, &audio, roots, now).await? {
+            DeleteResult::Done => {
+                outcome.deleted_now = true;
+                outcome.audio_state = "deleted".to_string();
+            }
+            DeleteResult::Pending => outcome.kept_because = Some("A file is in use; the audio is deleted when it is free".to_string()),
+            DeleteResult::Refused(_) => {
+                outcome.kept_because = Some("The recording is outside the recordings folder, so it was not deleted".to_string());
+                // Kept means kept, as after a first recording: no deadline for the sweep to retry
+                sqlx::query("UPDATE meetings SET audio_retention = 'keep', audio_expires_at = NULL WHERE id = ?")
+                    .bind(meeting_id)
+                    .execute(pool)
+                    .await?;
+            }
+        }
+    }
+    Ok(outcome)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DeleteResult {
     Done,

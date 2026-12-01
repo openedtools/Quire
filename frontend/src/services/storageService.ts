@@ -52,6 +52,17 @@ export class StorageService {
   }
 
   /**
+   * Continue recording (2026-12-01): add a new recording's lines and audio to a finished meeting.
+   */
+  async continueMeeting(
+    meetingId: string,
+    transcripts: Transcript[],
+    folderPath: string | null,
+  ): Promise<{ meeting_id: string; part: number; offset_s: number; notice: string | null }> {
+    return invoke('api_continue_save', { meetingId, transcripts, folderPath });
+  }
+
+  /**
    * Get meeting details by ID
    * @param meetingId - ID of the meeting to fetch
    * @returns Promise with meeting details

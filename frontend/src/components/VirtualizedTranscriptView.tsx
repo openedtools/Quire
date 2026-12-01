@@ -17,6 +17,20 @@ import { SpeakerChip } from "./Speakers/SpeakerChip";
 import { onJumpToTime } from "@/lib/meetingEvents";
 import { segmentAtTime } from "@/lib/ask";
 import type { LivePreview } from '@/lib/livePreview';
+import { continuedLabel, partAt, type MeetingPart } from '@/lib/continueRecording';
+
+/** "Continued at 14:05" above the first line of a continued part (2026-12-01). */
+function ContinuedDivider({ part }: { part: MeetingPart | null }) {
+    if (!part) return null;
+    const label = continuedLabel(part.started_at);
+    return (
+        <div role="separator" aria-label={label} className="flex items-center gap-3 my-3 text-xs text-ink-muted" data-testid="continued-divider">
+            <span className="h-px flex-1 bg-line" aria-hidden="true" />
+            <span>{label}</span>
+            <span className="h-px flex-1 bg-line" aria-hidden="true" />
+        </div>
+    );
+}
 
 export interface VirtualizedTranscriptViewProps {
     /** Transcript segments to display */
@@ -33,6 +47,8 @@ export interface VirtualizedTranscriptViewProps {
     enableStreaming?: boolean;
     /** Words as they are spoken (plan PP6), shown after the last line until the final text arrives */
     livePreview?: LivePreview | null;
+    /** Continued parts of the meeting: a divider shows where each starts (2026-12-01) */
+    parts?: MeetingPart[];
     /** Show confidence indicators */
     showConfidence?: boolean;
     /** Completely disable auto-scroll behavior (for meeting details page) */
@@ -144,6 +160,7 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
     isStopping = false,
     enableStreaming = false,
     livePreview = null,
+    parts,
     showConfidence = true,
     disableAutoScroll = false,
     hasMore = false,
@@ -343,6 +360,7 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
                                         transform: `translateY(${virtualRow.start}px)`,
                                     }}
                                 >
+                                    <ContinuedDivider part={partAt(parts ?? [], segment.timestamp, virtualRow.index > 0 ? segments[virtualRow.index - 1]?.timestamp : null)} />
                                     <TranscriptSegment
                                         id={segment.id}
                                         timestamp={segment.timestamp}
@@ -404,6 +422,7 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
                                     animate={{ opacity: 1, y: 0 }}
                                     transition={{ duration: 0.15 }}
                                 >
+                                    <ContinuedDivider part={partAt(parts ?? [], segment.timestamp, index > 0 ? segments[index - 1]?.timestamp : null)} />
                                     <TranscriptSegment
                                         id={segment.id}
                                         timestamp={segment.timestamp}

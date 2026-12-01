@@ -1,6 +1,8 @@
 'use client';
 import { HomeHills, RecordingHills } from '@/components/Landscape';
-import { Lightbulb } from 'lucide-react';
+import { Lightbulb, Mic } from 'lucide-react';
+import { invoke } from '@tauri-apps/api/core';
+import { continueRecording, type ContinueInfo } from '@/lib/continueRecording';
 import { requestThoughts } from '@/lib/thoughts';
 
 import { useState, useEffect, type CSSProperties } from 'react';
@@ -45,7 +47,13 @@ export default function Home() {
   const { setIsMeetingActive, refetchMeetings } = useSidebar();
   const { modals, messages, showModal, hideModal } = useModalState(transcriptModelConfig);
   const { isRecordingDisabled, setIsRecordingDisabled } = useRecordingStateSync(isRecording, setIsRecordingState, setIsMeetingActive);
-  const { handleRecordingStart } = useRecordingStart(isRecording, setIsRecordingState, showModal);
+  const { handleRecordingStart, requestAutoStart } = useRecordingStart(isRecording, setIsRecordingState, showModal);
+  // Continue the most recent recording (2026-12-01): one tap to pick a ramble back up
+  const [latest, setLatest] = useState<ContinueInfo | null>(null);
+  useEffect(() => {
+    if (recordingState.isRecording) return;
+    invoke<ContinueInfo | null>('api_latest_recorded_meeting').then(setLatest).catch(() => setLatest(null));
+  }, [recordingState.isRecording]);
 
   // Get handleRecordingStop function and setIsStopping (state comes from global context)
   const { handleRecordingStop, setIsStopping } = useRecordingStop(
@@ -282,6 +290,21 @@ export default function Home() {
                     >
                       <Lightbulb className="h-4 w-4" aria-hidden="true" />
                       Record my thoughts
+                    </button>
+                  )}
+                  {!recordingState.isRecording && latest && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        continueRecording(latest.id)
+                          .then(() => requestAutoStart())
+                          .catch((error) => toast.error('Could not continue the recording', { description: String(error) }));
+                      }}
+                      className="inline-flex min-h-8 max-w-full items-center gap-2 rounded-full px-3 text-sm text-ink-muted hover:bg-surface-hover hover:text-accent-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      title="Record more onto your most recent recording"
+                    >
+                      <Mic className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
+                      <span className="truncate">Continue “{latest.title}”</span>
                     </button>
                   )}
                   <div className="bg-paper rounded-full flex items-center">

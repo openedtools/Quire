@@ -31,6 +31,7 @@ export default function PageContent({
   summaryData,
   initialSummary,
   shouldAutoGenerate = false,
+  regenerate = false,
   onAutoGenerateComplete,
   onMeetingUpdated,
   onRefetchTranscripts,
@@ -47,6 +48,8 @@ export default function PageContent({
   summaryData: MeetingSummary | null;
   initialSummary: SummaryProcessResponse | null;
   shouldAutoGenerate?: boolean;
+  /** Continued recording: auto-generation replaces an existing summary or prompt */
+  regenerate?: boolean;
   onAutoGenerateComplete?: () => void;
   onMeetingUpdated?: () => Promise<void>;
   onRefetchTranscripts?: () => Promise<void>;
@@ -195,7 +198,7 @@ export default function PageContent({
   useEffect(() => {
     if (
       !shouldAutoGenerate
-      || summaryGeneration.summaryStatus !== 'idle'
+      || !(summaryGeneration.summaryStatus === 'idle' || (regenerate && summaryGeneration.summaryStatus === 'completed'))
       || isModelConfigLoading
       || meetingData.transcripts.length === 0
       || autoGenerationStartedMeetingIdRef.current === meeting.id
@@ -212,6 +215,7 @@ export default function PageContent({
     void summaryGeneration.handleGenerateSummary('');
   }, [
     shouldAutoGenerate,
+    regenerate,
     kindLoaded,
     isThoughts,
     templates.selectedTemplate,

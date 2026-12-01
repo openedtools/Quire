@@ -792,6 +792,10 @@ pub async fn start_retranscription_command<R: Runtime>(
     if RETRANSCRIPTION_IN_PROGRESS.load(Ordering::SeqCst) {
         return Err("Retranscription already in progress".to_string());
     }
+    // A continued meeting's audio file may not hold every part: retranscribing would lose lines
+    if let Some(state) = app.try_state::<crate::state::AppState>() {
+        crate::continuation::refuse_retranscription(state.db_manager.pool(), &meeting_id).await?;
+    }
 
     // Clone values for the spawned task
     let meeting_id_clone = meeting_id.clone();

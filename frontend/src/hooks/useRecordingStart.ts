@@ -22,6 +22,8 @@ const isTranscriptionRuntimeStartError = (error: unknown) =>
   String(error) === TRANSCRIPTION_RUNTIME_START_ERROR_CODE;
 
 interface UseRecordingStartReturn {
+  /** Look again for a start set up while on this page (Continue on Home) */
+  requestAutoStart: () => void;
   handleRecordingStart: () => Promise<void>;
   isAutoStarting: boolean;
 }
@@ -46,6 +48,10 @@ export function useRecordingStart(
   showModal?: (name: 'modelSelector', message?: string) => void
 ): UseRecordingStartReturn {
   const [isAutoStarting, setIsAutoStarting] = useState(false);
+  // Asks the auto-start check to look again, for a start set up while already on this page
+  // (Continue on Home, 2026-12-01)
+  const [autoStartTick, setAutoStartTick] = useState(0);
+  const requestAutoStart = useCallback(() => setAutoStartTick((t) => t + 1), []);
 
   // Synchronous latch: a rapid double-click re-enters handleRecordingStart
   // before any state update lands, so an async/state guard can't stop it.
@@ -219,10 +225,11 @@ export function useRecordingStart(
           console.log('Auto-starting recording from navigation...');
           setIsAutoStarting(true);
           sessionStorage.removeItem('autoStartRecording'); // Clear the flag
-          // Never thoughts: only "Record my thoughts" starts those (PN4)
-          endRecordingKind();
-          // Set by a notes-first meeting's Record button (spec F-NM-3)
+          // Set by a notes-first meeting's Record button (spec F-NM-3), or by Continue recording
           const target = getRecordTarget();
+          // Never thoughts, except when continuing a recording of thoughts (PN4, 2026-12-01)
+          if (target?.continue && target.kind === 'thoughts') beginRecordingKind();
+          else endRecordingKind();
 
           // Check the selected transcription model before starting.
           const modelReady = await checkModelReady();
@@ -258,7 +265,8 @@ export function useRecordingStart(
             const result = await recordingService.startRecordingWithDevices(
               selectedDevices?.micDevice || null,
               selectedDevices?.systemDevice || null,
-              generatedMeetingTitle
+              generatedMeetingTitle,
+              target?.continue ? target.transcriptOnly === true : undefined
             );
             console.log('Auto-start backend recording result:', result);
 
@@ -296,6 +304,7 @@ export function useRecordingStart(
 
     checkAutoStartRecording();
   }, [
+    autoStartTick,
     isRecording,
     isAutoStarting,
     selectedDevices,
@@ -412,5 +421,6 @@ export function useRecordingStart(
   return {
     handleRecordingStart,
     isAutoStarting,
+    requestAutoStart,
   };
 }

@@ -148,6 +148,8 @@ pub(crate) async fn detect_speakers<R: Runtime>(
     if is_retranscription_in_progress() {
         return Err("Wait for retranscription to finish before detecting speakers".to_string());
     }
+    // A continued meeting whose file lacks some voices (silence, or a part kept apart)
+    crate::continuation::refuse_detection(pool, &meeting_id).await?;
 
     let meeting = MeetingsRepository::get_meeting_metadata(pool, &meeting_id)
         .await

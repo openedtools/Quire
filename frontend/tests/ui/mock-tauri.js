@@ -109,6 +109,10 @@
     get_onboarding_status: () => ({ version: '1', completed: onboarded, current_step: onboarded ? 4 : 1, model_status: { parakeet: onboarded ? 'downloaded' : 'not_downloaded', summary: onboarded ? 'downloaded' : 'not_downloaded', selected_summary_model: 'qwen3.5:4b' }, last_updated: now }),
     check_first_launch: () => !onboarded,
     api_get_meetings: () => meetings,
+    // Continue recording (2026-12-01): meeting-1 was continued once, 38 s in
+    api_meeting_parts: ({ meetingId }) => (meetingId === 'meeting-1' ? [{ part: 2, offset_s: 38, started_at: '2026-10-30T15:00:00Z' }] : []),
+    api_latest_recorded_meeting: () => ({ id: 'meeting-1', title: 'Weekly planning', kind: null, transcript_only: false }),
+    api_continue_prepare: ({ meetingId }) => ({ id: meetingId, title: meetings.find((m) => m.id === meetingId)?.title ?? 'Weekly planning', kind: null, transcript_only: false }),
     api_list_folders: () => folders,
     api_get_meeting: ({ meetingId }) => ({ ...meetings.find((m) => m.id === meetingId) ?? meetings[0], transcripts: isEmpty(meetingId) ? [] : transcripts }),
     api_get_meeting_metadata: ({ meetingId }) => ({ ...meetings.find((m) => m.id === meetingId) ?? meetings[0], folder_path: isEmpty(meetingId) ? null : 'C:/Recordings/Weekly planning' }),
