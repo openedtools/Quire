@@ -48,7 +48,13 @@ test('the map draws who met whom and who mentioned whom, and a line lists its me
   await expect(map.getByRole('button', { name: 'Alex Morgan and Sam Lee: 2 meetings together' })).toBeVisible();
   await expect(map.getByRole('button', { name: /Sam Lee and Riley Chen: one mentioned the other/ })).toBeVisible();
   await expect(page.getByTestId('map-coverage')).toContainText('1 meeting has no named speakers');
+  await expect(page.getByTestId('unmatched-owners')).toContainText('The treasurer');
   await page.screenshot({ path: path.join(OUT, `53-people-map-${test.info().project.name}.png`), fullPage: true });
+
+  // People come before lines in the tab order
+  await map.getByRole('button', { name: /^Alex Morgan,/ }).focus();
+  await page.keyboard.press('Tab');
+  await expect(page.locator(':focus')).toHaveAttribute('aria-label', /^(Sam Lee|Jordan Patel|Riley Chen),/);
 
   // A line, from the keyboard, lists the meetings behind it
   await map.getByRole('button', { name: 'Alex Morgan and Sam Lee: 2 meetings together' }).focus();
@@ -81,6 +87,7 @@ test('Hide me takes you, and only you, off the map (PG3)', async ({ page }) => {
   await expect(page.getByLabel(/Hide me \(Alex Morgan\)/)).toBeChecked();
   await expect(map.getByRole('button', { name: /^Alex Morgan,/ })).toHaveCount(0);
   await expect(map.getByRole('button', { name: /^Sam Lee,/ })).toBeVisible();
+  await expect(map.getByRole('button', { name: /^Jordan Patel,/ }), 'someone linked only to you stays').toBeVisible();
   await page.getByLabel(/Hide me/).uncheck();
   await expect(map.getByRole('button', { name: /^Alex Morgan,/ })).toBeVisible();
 });

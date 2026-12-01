@@ -53,7 +53,8 @@ export function PersonLinksSections({
     return () => {
       cancelled = true;
     };
-  }, [personId]);
+    // A rename changes which lines name them, so the links are found again
+  }, [personId, name]);
 
   if (failed) return <p className="text-sm text-danger">{failed}</p>;
   if (!links) return <p className="text-sm text-ink-muted">Finding links…</p>;
@@ -154,6 +155,9 @@ export function PersonLinksSections({
           <button onClick={() => setAllMentions((v) => !v)} className="px-4 py-2 text-xs text-accent-strong underline underline-offset-2">
             {allMentions ? 'Show fewer' : `Show all ${links.mentioned_in.length}`}
           </button>
+        )}
+        {links.lines_capped && (
+          <p className="px-4 pb-3 text-xs text-ink-muted">Only the most recent part of a very long history was searched for mentions.</p>
         )}
         {links.ambiguous_mentions > 0 && (
           <p className="px-4 pb-3 text-xs text-ink-muted" data-testid="ambiguous-mentions">

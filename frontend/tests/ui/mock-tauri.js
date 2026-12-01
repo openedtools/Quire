@@ -163,8 +163,8 @@
       mentioned_in: [
         { meeting_id: 'meeting-4', meeting_title: 'One to one', meeting_created_at: now, transcript_id: 't-m1', text: 'Alex has the final numbers, so check with Alex first.', audio_start_time: 42, speaker_id: 'p3', speaker_name: 'Jordan Patel' },
       ],
-      ambiguous_mentions: 1,
-    } : { meets_with: [], committed_to: [], mentioned_in: [], ambiguous_mentions: 0 }),
+      ambiguous_mentions: 1, lines_capped: false,
+    } : { meets_with: [], committed_to: [], mentioned_in: [], ambiguous_mentions: 0, lines_capped: false }),
     api_people_map: ({ filter } = {}) => {
       const all = [
         { id: 'p1', name: 'Alex Morgan', meetings: 3, is_me: me === 'p1' },
@@ -180,10 +180,13 @@
       ].filter((l) => l.kind !== 'met' || l.meeting_ids.length >= min);
       if (filter?.include_mentions === false) links = links.filter((l) => l.kind === 'met');
       const used = new Set(links.flatMap((l) => l.meeting_ids));
+      const linked = new Set(links.flatMap((l) => [l.a, l.b]));
       return {
-        people: all, links,
+        people: all.filter((p) => linked.has(p.id)), links,
+        me: all.find((p) => p.id === me) ?? null,
         meetings: meetings.filter((m) => used.has(m.id)).map(({ id, title, created_at, folder_id }) => ({ id, title, created_at, folder_id })),
         meetings_in_range: 4, meetings_without_names: 1, ambiguous_mentions: 1,
+        unmatched_owners: ['The treasurer'], lines_capped: false,
       };
     },
     api_get_person_lines: () => transcripts.slice(0, 3).map((t) => ({ transcript_id: t.id, meeting_id: 'meeting-1', meeting_title: 'Weekly planning', meeting_created_at: now, text: t.text, audio_start_time: t.audio_start_time })),

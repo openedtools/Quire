@@ -131,6 +131,8 @@ sysinfo = "0.32"
 lazy_static = { version = "1.4.0" }
 realfft = "3.4.0"
 regex = "1.11.0"
+# Fast pre-check for names in transcript lines (people map, Phase G); already in the tree through regex
+aho-corasick = "1.1"
 unicode-normalization = "0.1"
 pulldown-cmark = { version = "0.12", default-features = false }
 ndarray = "0.16"

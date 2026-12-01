@@ -739,6 +739,20 @@ Status: PG1, PG3, PG4 and PG5 chosen by the owner on 2026-11-30, all as recommen
 * A first name shared by two people cannot be resolved from a mention; such mentions are shown as ambiguous rather than guessed.
 * A graph with hundreds of people gets crowded; the minimum-shared-meetings filter and the date range keep it readable, and the table view always works.
 
+### Phase G deviations (2026-11-30)
+* **Computed, not stored.** The plan said the links are "rebuilt when a meeting changes"; they are computed on each request from the meetings already in the database, so there is nothing to rebuild and nothing can go stale. A test deletes a meeting and checks nothing of it remains.
+* **Review fixes (G1 to G3).** Independent review: no privacy or data-safety problem; fixed with tests:
+  * Mentions are scanned only in the meetings the filter selects, and the person page reads only lines containing one of the person's names; the screens say when the 200,000-line limit is reached.
+  * The date filter uses your local days, sent as instants, and every stored time form is read.
+  * A name that is also an everyday word ("Will", "Mark", "May") does not count at the start of a sentence; possessives ("Sam's") count; accented names match.
+  * An action item's owner is matched by first name only when nothing but an initial follows, so "Sam Smith" never claims Sam Brown's task; "Sam And Alex" splits.
+  * Tables with Deliverable or Planned Work columns count as commitments; owners matching no one are listed on the map, as the plan's risk note promised.
+  * Names are found with Aho-Corasick instead of one large regular expression, which could exceed its size limit and slow down on non-ASCII lines; a test runs 3,000 people.
+  * A shared name with one of its people in the room is not counted as ambiguous.
+  * Hide me hides only you; "me" comes from the server, so the switch works when you are not on the current map; merging away the person marked as you keeps the mark.
+  * The map: people come before lines in the tab order, lines get a focus ring and grow when hovered, focused or chosen, a mention between two people who also met is bowed so the lines do not overlap, and hovering a person shows a ring in both themes.
+  * The person page reloads its links after a rename; filter changes wait a quarter second before searching.
+
 ## Deviations from this plan (recorded as the work proceeds)
 
 | WP | Plan said | What was done | Why |

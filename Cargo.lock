@@ -4714,6 +4714,7 @@ dependencies = [
 name = "quire"
 version = "0.4.1"
 dependencies = [
+ "aho-corasick",
  "anyhow",
  "async-trait",
  "bytemuck",

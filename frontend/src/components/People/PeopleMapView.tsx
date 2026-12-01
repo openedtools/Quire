@@ -1,10 +1,11 @@
 'use client';
 
 // The people map (plan Phase G, PG1, PG3): people as dots, a solid line between two people for the
-// meetings they were both in (thicker for more), a dashed line when one mentioned the other, who
-// was not there. Filters for dates, a folder and a minimum of shared meetings, "Hide me", and a
-// table of the same links for the keyboard and screen readers. Laid out once with d3-force (no
-// animation) and drawn from the design tokens. Computed on this computer; nothing is sent.
+// meetings they were both in (thicker for more), a curved dashed line when one mentioned the other,
+// who was not there. Filters for dates (your local days), a folder and a minimum of shared
+// meetings, "Hide me", and a table of the same links. Laid out once with d3-force (no animation)
+// and drawn from the design tokens. People come first in the tab order, then lines, each with a
+// visible focus ring. Computed on this computer; nothing is sent.
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
@@ -24,22 +25,43 @@ function formatDate(iso: string | null | undefined): string {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+/** The start of a local day ("2026-11-30") as an instant, plus `days`. */
+function localDayStart(day: string, days = 0): string | null {
+  const [y, m, d] = day.split('-').map(Number);
+  if (!y || !m || !d) return null;
+  return new Date(y, m - 1, d + days).toISOString();
+}
+
+function useDebounced<T>(value: T, ms: number): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return debounced;
+}
+
 interface Node extends SimulationNodeDatum {
   id: string;
   name: string;
   meetings: number;
 }
 
+type Point = { x: number; y: number };
+
 const radius = (meetings: number) => 6 + Math.min(14, Math.sqrt(meetings) * 3);
 const linkKey = (l: MapLink) => `${l.kind}:${l.a}:${l.b}`;
 
 /** Positions for the people, the same every time for the same map (no random start, no animation). */
-function layout(people: Node[], links: MapLink[]): Map<string, { x: number; y: number }> {
+function layout(people: Node[], links: MapLink[]): Map<string, Point> {
   const nodes = people.map((p, i) => {
     const angle = (2 * Math.PI * i) / Math.max(1, people.length);
     return { ...p, x: W / 2 + Math.cos(angle) * 180, y: H / 2 + Math.sin(angle) * 140 };
   });
-  const edges = links.map((l) => ({ source: l.a, target: l.b, strength: l.kind === 'met' ? Math.min(1, 0.3 + l.meeting_ids.length * 0.15) : 0.1 }));
+  const ids = new Set(nodes.map((n) => n.id));
+  const edges = links
+    .filter((l) => ids.has(l.a) && ids.has(l.b))
+    .map((l) => ({ source: l.a, target: l.b, strength: l.kind === 'met' ? Math.min(1, 0.3 + l.meeting_ids.length * 0.15) : 0.1 }));
   const sim = forceSimulation(nodes)
     .force('link', forceLink<Node, { source: string; target: string; strength: number }>(edges).id((d) => d.id).distance(110).strength((e) => e.strength))
     .force('charge', forceManyBody().strength(-260))
@@ -63,6 +85,23 @@ function layout(people: Node[], links: MapLink[]): Map<string, { x: number; y: n
   return new Map(nodes.map((n) => [n.id, { x: W / 2 + ((n.x ?? cx) - cx) * scale, y: midY + ((n.y ?? cy) - cy) * scale }]));
 }
 
+/** The path of a link: straight for meetings together, bowed to one side for a mention, so a
+ *  mention between two people who also met is not drawn on top of their line. Ends are trimmed
+ *  to the dots' edges (`trimA`, `trimB`) for the hit area, so it never covers a person. */
+function linkPath(a: Point, b: Point, kind: MapLink['kind'], trimA = 0, trimB = 0): string {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = Math.max(1, Math.hypot(dx, dy));
+  const ux = dx / len;
+  const uy = dy / len;
+  const start = { x: a.x + ux * trimA, y: a.y + uy * trimA };
+  const end = { x: b.x - ux * trimB, y: b.y - uy * trimB };
+  if (kind === 'met') return `M${start.x},${start.y} L${end.x},${end.y}`;
+  const bow = Math.min(40, len * 0.18);
+  const mid = { x: (a.x + b.x) / 2 - uy * bow, y: (a.y + b.y) / 2 + ux * bow };
+  return `M${start.x},${start.y} Q${mid.x},${mid.y} ${end.x},${end.y}`;
+}
+
 export function PeopleMapView({ onOpenPerson, onOpenMeeting }: { onOpenPerson: (id: string) => void; onOpenMeeting: (id: string, title: string) => void }) {
   const { folders } = useSidebar();
   const [from, setFrom] = useState('');
@@ -75,12 +114,24 @@ export function PeopleMapView({ onOpenPerson, onOpenMeeting }: { onOpenPerson: (
   const [map, setMap] = useState<PeopleMap | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const [hovered, setHovered] = useState<string | null>(null);
+
+  // Typing a date or stepping through options waits a moment, so one search runs, not one per key
+  const filter = useDebounced(
+    {
+      from: from ? localDayStart(from) : null,
+      to: to ? localDayStart(to, 1) : null,
+      folder_id: folderId || null,
+      min_shared: minShared,
+      include_mentions: mentions,
+    },
+    250,
+  );
+  const filterKey = JSON.stringify(filter);
 
   useEffect(() => {
     let cancelled = false;
-    invoke<PeopleMap>('api_people_map', {
-      filter: { from: from || null, to: to || null, folder_id: folderId || null, min_shared: minShared, include_mentions: mentions },
-    })
+    invoke<PeopleMap>('api_people_map', { filter: JSON.parse(filterKey) })
       .then((found) => {
         if (cancelled) return;
         setMap(found);
@@ -90,26 +141,26 @@ export function PeopleMapView({ onOpenPerson, onOpenMeeting }: { onOpenPerson: (
     return () => {
       cancelled = true;
     };
-  }, [from, to, folderId, minShared, mentions]);
+  }, [filterKey]);
 
-  const me = map?.people.find((p) => p.is_me);
+  const me = map?.me ?? null;
   const { people, links } = useMemo(() => {
     if (!map) return { people: [], links: [] as MapLink[] };
+    // Hiding you removes you and your lines; everyone else stays, even someone linked only to you
     const hidden = hideMe && me ? me.id : null;
-    const links = map.links.filter((l) => l.a !== hidden && l.b !== hidden);
-    const linked = new Set(links.flatMap((l) => [l.a, l.b]));
-    const people = map.people.filter((p) => p.id !== hidden && linked.has(p.id));
-    return { people, links };
+    return { people: map.people.filter((p) => p.id !== hidden), links: map.links.filter((l) => l.a !== hidden && l.b !== hidden) };
   }, [map, hideMe, me]);
 
   const positions = useMemo(() => layout(people.map((p) => ({ id: p.id, name: p.name, meetings: p.meetings })), links), [people, links]);
-  const name = (id: string) => map?.people.find((p) => p.id === id)?.name ?? '';
+  const sizes = useMemo(() => new Map(people.map((p) => [p.id, radius(p.meetings)])), [people]);
+  const name = (id: string) => map?.people.find((p) => p.id === id)?.name ?? map?.me?.name ?? '';
   const meeting = (id: string) => map?.meetings.find((m) => m.id === id);
   const describe = (l: MapLink) =>
     l.kind === 'met'
       ? `${name(l.a)} and ${name(l.b)}: ${plural(l.meeting_ids.length, 'meeting')} together`
       : `${name(l.a)} and ${name(l.b)}: one mentioned the other in ${plural(l.meeting_ids.length, 'meeting')}`;
   const chosen = links.find((l) => linkKey(l) === selected) ?? null;
+  const toggle = (key: string) => setSelected((s) => (s === key ? null : key));
 
   const sortedLinks = useMemo(
     () => [...links].sort((a, b) => b.meeting_ids.length - a.meeting_ids.length || (a.kind === b.kind ? 0 : a.kind === 'met' ? -1 : 1)),
@@ -181,11 +232,19 @@ export function PeopleMapView({ onOpenPerson, onOpenMeeting }: { onOpenPerson: (
 
       {failed && <p className="text-sm text-danger">{failed}</p>}
       {map && (
-        <p className="text-sm text-ink-muted" data-testid="map-coverage">
-          {plural(people.length, 'person')} and {plural(links.length, 'link')} from {plural(map.meetings_in_range, 'meeting')}.
-          {map.meetings_without_names > 0 && ` ${plural(map.meetings_without_names, 'meeting')} ${map.meetings_without_names === 1 ? 'has' : 'have'} no named speakers, so ${map.meetings_without_names === 1 ? 'it adds' : 'they add'} no one: name the speakers in a meeting to bring it in.`}
-          {mentions && map.ambiguous_mentions > 0 && ` ${plural(map.ambiguous_mentions, 'mention')} used a name two people share and ${map.ambiguous_mentions === 1 ? 'is' : 'are'} not drawn.`}
-        </p>
+        <div className="text-sm text-ink-muted space-y-1" data-testid="map-coverage">
+          <p>
+            {plural(people.length, 'person')} and {plural(links.length, 'link')} from {plural(map.meetings_in_range, 'meeting')}.
+            {map.meetings_without_names > 0 && ` ${plural(map.meetings_without_names, 'meeting')} ${map.meetings_without_names === 1 ? 'has' : 'have'} no named speakers, so ${map.meetings_without_names === 1 ? 'it adds' : 'they add'} no one: name the speakers in a meeting to bring it in.`}
+            {mentions && map.ambiguous_mentions > 0 && ` ${plural(map.ambiguous_mentions, 'mention')} used a name two people share and ${map.ambiguous_mentions === 1 ? 'is' : 'are'} not drawn.`}
+            {mentions && map.lines_capped && ' Only the most recent part of a very long history was searched for mentions; narrow the dates to search further back.'}
+          </p>
+          {map.unmatched_owners.length > 0 && (
+            <p data-testid="unmatched-owners">
+              Action items owned by names that match no one in People: {map.unmatched_owners.join(', ')}. Add or rename a person to link them.
+            </p>
+          )}
+        </div>
       )}
 
       {map && links.length === 0 && (
@@ -196,44 +255,29 @@ export function PeopleMapView({ onOpenPerson, onOpenMeeting }: { onOpenPerson: (
 
       {map && links.length > 0 && view === 'map' && (
         <div className="bg-paper border border-line rounded-lg">
-          <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto" role="group" aria-label="People map. Tab to a person or a line; the Table view lists the same links.">
-            {links.map((l) => {
-              const a = positions.get(l.a);
-              const b = positions.get(l.b);
-              if (!a || !b) return null;
-              const key = linkKey(l);
-              const active = key === selected;
-              return (
-                <g
-                  key={key}
-                  role="button"
-                  tabIndex={0}
-                  aria-label={describe(l)}
-                  aria-pressed={active}
-                  onClick={() => setSelected(active ? null : key)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      setSelected(active ? null : key);
-                    }
-                  }}
-                  className="cursor-pointer outline-none group"
-                >
-                  <title>{describe(l)}</title>
-                  <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="stroke-transparent" strokeWidth={14} />
-                  <line
-                    x1={a.x}
-                    y1={a.y}
-                    x2={b.x}
-                    y2={b.y}
-                    className={cn(active ? 'stroke-accent-strong' : 'stroke-line-strong', 'group-hover:stroke-accent-strong group-focus-visible:stroke-accent-strong')}
-                    strokeWidth={l.kind === 'met' ? 1.5 + Math.min(6, l.meeting_ids.length) : 1.5}
+          <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto" role="group" aria-label="People map. Tab to a person, then to the lines; the Table view lists the same links.">
+            {/* The lines as seen; not focusable themselves */}
+            <g aria-hidden="true">
+              {links.map((l) => {
+                const a = positions.get(l.a);
+                const b = positions.get(l.b);
+                if (!a || !b) return null;
+                const key = linkKey(l);
+                const lit = key === selected || key === hovered;
+                return (
+                  <path
+                    key={key}
+                    d={linkPath(a, b, l.kind)}
+                    fill="none"
+                    className={lit ? 'stroke-accent-strong' : 'stroke-line-strong'}
+                    strokeWidth={(l.kind === 'met' ? 1.5 + Math.min(6, l.meeting_ids.length) : 1.5) + (lit ? 2 : 0)}
                     strokeDasharray={l.kind === 'mentioned' ? '5 5' : undefined}
                     strokeLinecap="round"
                   />
-                </g>
-              );
-            })}
+                );
+              })}
+            </g>
+            {/* People: first in the tab order */}
             {people.map((p) => {
               const at = positions.get(p.id);
               if (!at) return null;
@@ -254,14 +298,9 @@ export function PeopleMapView({ onOpenPerson, onOpenMeeting }: { onOpenPerson: (
                   className="cursor-pointer outline-none group"
                 >
                   <title>{p.name}</title>
-                  <circle
-                    cx={at.x}
-                    cy={at.y}
-                    r={r}
-                    className={cn(p.meetings > 0 ? 'fill-accent' : 'fill-paper stroke-accent', 'group-hover:fill-accent-strong group-focus-visible:stroke-ink')}
-                    strokeWidth={p.meetings > 0 ? 0 : 2}
-                  />
-                  <circle cx={at.x} cy={at.y} r={r + 4} className="fill-none stroke-transparent group-focus-visible:stroke-ink" strokeWidth={2} />
+                  <circle cx={at.x} cy={at.y} r={r} className={p.meetings > 0 ? 'fill-accent' : 'fill-paper stroke-accent'} strokeWidth={p.meetings > 0 ? 0 : 2} />
+                  {/* Hover and focus ring in ink, which stands out in both themes */}
+                  <circle cx={at.x} cy={at.y} r={r + 4} className="fill-none stroke-transparent group-hover:stroke-ink-muted group-focus-visible:stroke-ink" strokeWidth={2} />
                   <text
                     x={at.x}
                     y={at.y + r + 15}
@@ -274,6 +313,40 @@ export function PeopleMapView({ onOpenPerson, onOpenMeeting }: { onOpenPerson: (
                     {p.name}
                   </text>
                 </g>
+              );
+            })}
+            {/* Lines to click or focus: after the people in the tab order, trimmed to the dots' edges */}
+            {links.map((l) => {
+              const a = positions.get(l.a);
+              const b = positions.get(l.b);
+              if (!a || !b) return null;
+              const key = linkKey(l);
+              return (
+                <path
+                  key={key}
+                  d={linkPath(a, b, l.kind, (sizes.get(l.a) ?? 6) + 5, (sizes.get(l.b) ?? 6) + 5)}
+                  fill="none"
+                  role="button"
+                  tabIndex={0}
+                  aria-label={describe(l)}
+                  aria-pressed={key === selected}
+                  onClick={() => toggle(key)}
+                  onMouseEnter={() => setHovered(key)}
+                  onMouseLeave={() => setHovered((h) => (h === key ? null : h))}
+                  onFocus={() => setHovered(key)}
+                  onBlur={() => setHovered((h) => (h === key ? null : h))}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      toggle(key);
+                    }
+                  }}
+                  className="cursor-pointer outline-none stroke-transparent focus-visible:stroke-ink focus-visible:[stroke-opacity:0.35]"
+                  strokeWidth={14}
+                  strokeLinecap="round"
+                >
+                  <title>{describe(l)}</title>
+                </path>
               );
             })}
           </svg>
@@ -313,7 +386,7 @@ export function PeopleMapView({ onOpenPerson, onOpenMeeting }: { onOpenPerson: (
                 return (
                   <tr key={key} className={cn('border-t border-line', key === selected && 'bg-accent-tint')}>
                     <td className="px-4 py-2">
-                      <button onClick={() => setSelected(key === selected ? null : key)} aria-pressed={key === selected} className="text-left text-ink font-medium hover:text-accent-strong underline-offset-2 hover:underline">
+                      <button onClick={() => toggle(key)} aria-pressed={key === selected} className="text-left text-ink font-medium hover:text-accent-strong underline-offset-2 hover:underline">
                         {name(l.a)} and {name(l.b)}
                       </button>
                     </td>

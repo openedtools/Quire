@@ -201,12 +201,19 @@ export interface MapLink {
 }
 
 export interface PeopleMap {
+  /** Everyone with at least one link */
   people: MapPerson[];
   links: MapLink[];
   meetings: MapMeeting[];
+  /** The person marked as yourself, whether or not they are on this map */
+  me: MapPerson | null;
   meetings_in_range: number;
   meetings_without_names: number;
   ambiguous_mentions: number;
+  /** Action-item owners that match no one in People */
+  unmatched_owners: string[];
+  /** The mention scan reached its limit */
+  lines_capped: boolean;
 }
 
 export interface MeetsWith {
@@ -242,6 +249,7 @@ export interface PersonLinks {
   committed_to: Commitment[];
   mentioned_in: Mention[];
   ambiguous_mentions: number;
+  lines_capped: boolean;
 }
 
 export interface PersonSummary {
