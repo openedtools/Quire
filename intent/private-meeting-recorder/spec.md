@@ -179,6 +179,11 @@ Status: accepted by the owner on 2026-11-30 with Phase G in `plan.md` (PG1 to PG
 4. **F-MAP-4 (M)** Accessibility and privacy: every person and line on the map is reachable and operable from the keyboard with a spoken label; the colours come from the tokens in both themes; the map makes no network request.
 5. **F-MAP-5 (C)** Topics: the summary model chosen in Settings lists up to five topics for a meeting only when the person presses "Find topics" (one meeting at a time, with Stop), under the same rules as a summary (a cloud model only with the cloud switch on). Topics are stored on this computer, deleted with their meeting, and shown in People, Map, Topics with their meetings and people, and as "Talks about" on person pages. Renaming merges into an existing topic; a renamed topic is the person's and finding topics again never replaces it; a removed topic does not come back by itself.
 
+### 2.15 Continue recording (F-CONT)
+Status: accepted by the owner on 2026-12-01 with Phase C2 in `plan.md`.
+1. **F-CONT-1 (S)** A meeting recorded on this computer can be continued from its page or, for the most recent recording, from Home. The new part's lines follow the earlier ones on one timeline, marked by a divider with when the part was recorded, and its audio is joined to the meeting's (silence standing in for earlier audio already deleted). Thoughts stay thoughts; a transcript-only meeting stays transcript only.
+2. **F-CONT-2 (M)** Continuing never loses or changes what was there: the earlier lines, notes and names stay; the audio deadline counts from the latest stop under the meeting's own retention; the summary or prompt is made again only when automatic summaries are on.
+
 ### 2.10 Non-functional (NF)
 1. **NF-1 Offline by default.** With sync off and the cloud switch off, the only network traffic is a model download the user starts. A network inventory test lists every outbound call site with the setting that enables it, and fails when a call site is added without an entry.
 2. **NF-2 Accessibility.** WCAG 2.2 AA for contrast and keyboard use (F-UI-3, F-UI-8). Touch and click targets at least 24 by 24 px.
@@ -433,6 +438,7 @@ All checks are run in Stage 4 and their output is pasted into the pull request. 
 | AC-MAP-1 | Link data | Rust tests with a made-up garden club in an in-memory database | Shared meetings, mentions of someone absent, newest-first meeting lists, filters, ambiguous first names, owners matched to one person or none, nothing left after a meeting is deleted, at most one "me" |
 | AC-MAP-2 | Person page and map | UI tests in both themes against the mock core | The three sections show and link; This is me toggles; the map draws met and mentioned lines, a line lists its meetings from the keyboard, the filters and Hide me change what is drawn, the table lists the same links, a person opens their page |
 | AC-MAP-3 | Topics | Rust tests with a stand-in model and a UI test | Replies become at most five clean topics; the prompt is fenced; topics link meetings and people, follow the filter, go with a deleted meeting; renaming merges, the person's topics survive finding again, removing sticks; nothing is asked of the model until Find topics is pressed |
+| AC-CONT-1 | Continue recording | Rust tests (timeline, parts, transcript-only, a real FFmpeg join with and without earlier audio), unit tests and UI tests | Lines follow on one timeline with a part row; the joined audio is as long as both parts; only a meeting recorded here can be continued; the button, the divider and Home's Continue work |
 | AC-NF-2 | Atomicity | Kill-the-process tests during a sweep and an export | No half-written note or sidecar; no meeting marked `deleted` whose files still exist |
 | AC-NF-3 | Portability | `cargo check --lib` and a grep | Builds on Linux with Windows-only code behind `cfg(windows)`; paths come from Tauri path APIs |
 | AC-PROC-1 | Build and test | `cargo test --lib`, `pnpm exec tsc --noEmit`, `pnpm lint`, UI tests | All green, output pasted |
@@ -497,6 +503,7 @@ Every requirement maps to at least one criterion. `scripts/check-traceability.mj
 | F-MAP-2, F-MAP-3 | AC-MAP-2 |
 | F-MAP-4 | AC-MAP-2, AC-HK-3 |
 | F-MAP-5 | AC-MAP-3 |
+| F-CONT-1, F-CONT-2 | AC-CONT-1 |
 | F-CON-1, F-CON-2, F-CON-3 | AC-CON-1 |
 | F-CON-4, F-CON-5 | AC-CON-2 |
 | F-CON-6 | AC-CON-3 |
@@ -724,3 +731,7 @@ With Phase G in `plan.md`:
 * Data: `people.is_me` (migration `20261130000000_add_person_is_me.sql`), at most one person. The map itself is not stored.
 * F-MAP-5: topics (`meeting_topics` and `meeting_topics_found`, migration `20261130000001_add_meeting_topics.sql`).
 * NF-1: no new call site; the map is computed from local data, and Find topics goes through the existing tagged summary-model call.
+
+## 20. Amendments for Continue recording (accepted 2026-12-01)
+
+* F-CONT-1 and F-CONT-2 (new section 2.15). Data: `meeting_parts` (migration `20261201000000_add_meeting_parts.sql`). No new network call site.

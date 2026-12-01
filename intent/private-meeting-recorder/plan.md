@@ -755,6 +755,29 @@ Status: PG1, PG3, PG4 and PG5 chosen by the owner on 2026-11-30, all as recommen
 * **G5 topics: the button is the opt-in.** The plan said topics are "off until you turn it on". There is no separate switch: nothing is asked of the model until you press Find topics in People, Map, Topics, which says which model is used and that a cloud model receives the transcript. Topics are edited by renaming (which merges) and removing in that list, not on each meeting's page.
 * **G5 review fixes.** Independent review of topics: the cloud switch already refuses a cloud model (through the summary call's guard) and topics go with their meeting; fixed with tests: removing a topic asks first and says how many meetings in all it leaves, including those outside the filters, and renaming asks when it reaches beyond them; numbers in a topic stay ("2027 roadmap", "3D printing") and only list markers are stripped; "The maintenance budget" and "Surety bonds" are no longer taken for chatter; letter case is folded the same way as the database, so what shows as one topic is renamed or removed as one; a topic removed or renamed away in a meeting never returns there, the person's topics plus the model's never exceed five, and Look again (after a confirmation) asks the model about every meeting in the filter again; only the newest answer is shown after a filter change; Stop says it is stopping, focus returns to the control used, a meeting is never sent twice; the prompt's fence is case-insensitive and a very long first line is cut, not dropped; pressing Enter to rename no longer closes the confirmation it opens.
 
+## Fixes after Phase G (2026-12-01)
+
+The owner's report from Windows with Parakeet: words shown as a live draft sometimes never became a line. On this Mac the live path loses nothing: tests with a made-up monologue spoken by the Mac's voice (24.6 s, no pauses) show every second reaching the transcriber with and without the 14 s cuts and when stopping mid-sentence after a cut, and, with the real Parakeet model, every piece transcribed. One transcription worker holds the model exclusively, and the window keeps every line it receives. So the loss is a finished piece coming back empty or failing on that PC, which could not be seen because an installed Windows app had no log. Fixed (PR 8, released as quire-v0.4.1-76bc0f6):
+* **Words seen are kept.** When a finished piece comes back empty, fails, or finds the model unloaded, the last draft shown for that line becomes the line; final text always wins, and nothing is made up without a draft. A piece is no longer dropped silently when the model is not loaded.
+* **A log file** (`%LOCALAPPDATA%\com.openedtools.notes\logs\quire.log`; on a Mac `~/Library/Logs/com.openedtools.notes/quire.log`), at most about 10 MB, counts, timings and errors only.
+* **Soniox could not start.** The check before recording knew only Whisper and Parakeet; Soniox is ready when its Parakeet fallback is.
+
+## Phase C2. Continue recording
+
+Status: asked for by the owner on 2026-12-01 ("you can't continue a recording once you've stopped it; especially unhelpful for recording thoughts"), with four choices, all as recommended: Continue on the meeting page and on Home; a divider, times running on; the summary or prompt made again; with earlier audio already deleted, only the new audio kept. Desktop here (branch `enhance/quire-continue`); the iPhone follows in `plan-ios.md`.
+
+### What the research found
+* A recording is one session: the recorder writes its own folder and audio file, the window saves its lines as a new meeting at Stop, and finalizing decides retention once. A meeting has one audio file, which speaker detection, retranscription and retention rely on.
+* A notes-first meeting already points the next recording at an existing meeting through the record target and the usual auto-start; a continuation uses the same route and differs only at the save.
+
+### What was built
+* **C1, the save** (`continuation.rs`): the new part's lines follow the earlier ones on one timeline (from the end of the earlier audio, or of the last line when the audio is gone); a `meeting_parts` row records where the part starts and when it was recorded; its audio is joined to the meeting's file with FFmpeg, silence standing in for earlier audio already deleted so times and audio stay in step; the audio's state and deadline are worked out again from the latest stop, keeping the meeting's retention (Off deletes at once, as after a first recording). A transcript-only meeting continues transcript only, whatever Settings says. Only a meeting recorded on this computer can be continued.
+* **C2, the window:** Continue on the meeting page (meetings recorded here) and "Continue 'name'" on Home for the most recent recording; thoughts stay thoughts (no consent reminder); the save goes to the meeting, notes typed meanwhile join its notes, and the summary or prompt is made again from the whole transcript when automatic summaries are on; a "Continued at 14:05" divider marks each part.
+
+### Known limits
+* Speakers are not detected again for a continued part: its lines stay unlabelled until named or detected from the Speakers menu, so names already given are never lost.
+* A continuation interrupted by a crash is offered by recovery as its own meeting, not added to the earlier one; nothing is lost.
+
 ## Deviations from this plan (recorded as the work proceeds)
 
 | WP | Plan said | What was done | Why |
