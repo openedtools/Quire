@@ -186,6 +186,7 @@ impl PeopleRepository {
             created_at: now.clone(),
             updated_at: now,
             notes: None,
+            is_me: false,
         };
         let inserted = sqlx::query(
             "INSERT INTO people (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)",

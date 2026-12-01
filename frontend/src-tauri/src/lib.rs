@@ -795,6 +795,9 @@ pub fn run() {
             diarization::commands::api_detect_speakers,
             // People directory and speaker labels
             people::commands::api_list_people,
+            people::commands::api_people_map,
+            people::commands::api_person_links,
+            people::commands::api_set_me,
             people::commands::api_create_person,
             people::commands::api_rename_person,
             people::commands::api_delete_person,

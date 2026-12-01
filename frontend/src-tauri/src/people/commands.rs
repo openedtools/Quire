@@ -262,3 +262,38 @@ pub async fn api_delete_meeting_speaker(
     crate::markdown_export::schedule(pool, &meeting_id, crate::markdown_export::CHANGE_DELAY);
     Ok(speakers)
 }
+
+// ---------------------------------------------------------------- the people map (Phase G)
+
+/// Who met whom and who mentioned whom, for the filter (PG1, PG3). Computed on this computer.
+#[tauri::command]
+pub async fn api_people_map(
+    state: tauri::State<'_, AppState>,
+    filter: Option<super::network::MapFilter>,
+) -> Result<super::network::PeopleMap, String> {
+    super::network::people_map(state.db_manager.pool(), &filter.unwrap_or_default())
+        .await
+        .map_err(|e| ui_error("api_people_map", e))
+}
+
+/// A person's "Meets most with", "Committed to" and "Mentioned in" (PG2).
+#[tauri::command]
+pub async fn api_person_links(
+    state: tauri::State<'_, AppState>,
+    person_id: String,
+) -> Result<super::network::PersonLinks, String> {
+    super::network::person_links(state.db_manager.pool(), &person_id)
+        .await
+        .map_err(|e| ui_error("api_person_links", e))
+}
+
+/// Marks a person as yourself, or no one (`person_id` empty), for "Hide me" on the map.
+#[tauri::command]
+pub async fn api_set_me(
+    state: tauri::State<'_, AppState>,
+    person_id: Option<String>,
+) -> Result<(), String> {
+    super::network::set_me(state.db_manager.pool(), person_id.as_deref().filter(|s| !s.is_empty()))
+        .await
+        .map_err(|e| ui_error("api_set_me", e))
+}
