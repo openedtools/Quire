@@ -39,3 +39,48 @@ test('This is me is a toggle that marks one person as yourself (PG3)', async ({ 
   const args = await page.evaluate(() => (window as unknown as { __mockArgs: [string, Record<string, unknown>][] }).__mockArgs);
   expect(args.find(([c]) => c === 'api_set_me')?.[1]).toEqual({ personId: 'p1' });
 });
+
+test('the map draws who met whom and who mentioned whom, and a line lists its meetings (PG1, PG3)', async ({ page }) => {
+  await open(page, '/people');
+  await page.getByRole('button', { name: 'Map', exact: true }).click();
+  await expect(page).toHaveURL(/view=map/);
+  const map = page.getByTestId('people-map');
+  await expect(map.getByRole('button', { name: 'Alex Morgan and Sam Lee: 2 meetings together' })).toBeVisible();
+  await expect(map.getByRole('button', { name: /Sam Lee and Riley Chen: one mentioned the other/ })).toBeVisible();
+  await expect(page.getByTestId('map-coverage')).toContainText('1 meeting has no named speakers');
+  await page.screenshot({ path: path.join(OUT, `53-people-map-${test.info().project.name}.png`), fullPage: true });
+
+  // A line, from the keyboard, lists the meetings behind it
+  await map.getByRole('button', { name: 'Alex Morgan and Sam Lee: 2 meetings together' }).focus();
+  await page.keyboard.press('Enter');
+  const meetings = page.getByTestId('link-meetings');
+  await expect(meetings).toContainText('Weekly planning');
+  await expect(meetings).toContainText('Budget review with finance');
+
+  // Filters: two shared meetings or more, no mentions
+  await page.getByLabel('Together at least').selectOption('2');
+  await expect(map.getByRole('button', { name: /Alex Morgan and Jordan Patel/ })).toHaveCount(0);
+  await page.getByLabel('Show mentions').uncheck();
+  await expect(map.getByRole('button', { name: /Riley Chen/ })).toHaveCount(0);
+
+  // The table lists the same links
+  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await expect(page.getByTestId('people-map-table')).toContainText('Alex Morgan and Sam Lee');
+
+  // A person on the map opens their page
+  await page.getByRole('button', { name: 'Map', exact: true }).last().click();
+  await map.getByRole('button', { name: /^Alex Morgan, 3 meetings/ }).click();
+  await expect(page).toHaveURL(/id=p1/);
+});
+
+test('Hide me takes you, and only you, off the map (PG3)', async ({ page }) => {
+  await open(page, '/people?id=p1');
+  await page.getByRole('button', { name: 'This is me' }).click();
+  await page.getByRole('button', { name: 'Map', exact: true }).click();
+  const map = page.getByTestId('people-map');
+  await expect(page.getByLabel(/Hide me \(Alex Morgan\)/)).toBeChecked();
+  await expect(map.getByRole('button', { name: /^Alex Morgan,/ })).toHaveCount(0);
+  await expect(map.getByRole('button', { name: /^Sam Lee,/ })).toBeVisible();
+  await page.getByLabel(/Hide me/).uncheck();
+  await expect(map.getByRole('button', { name: /^Alex Morgan,/ })).toBeVisible();
+});
