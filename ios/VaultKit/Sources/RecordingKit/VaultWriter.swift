@@ -118,11 +118,14 @@ public struct VaultWriter: Sendable {
         let noteURL = dir.appendingPathComponent(noteName)
 
         // Never write over someone else's file. The same bytes mean an earlier move got this far; an
-        // older copy the phone itself wrote (a move cut short before a later local change) is replaced
+        // older copy the phone itself wrote (a move cut short before a later local change, or a
+        // meeting continued on the phone) is replaced, and its old transcript file goes after
+        var replacedSidecar: String?
         if let existing = try? coordinatedRead(noteURL), existing != noteData {
             guard let theirs = try? parseNote(existing), theirs.id == note.id, theirs.updatedBy == note.updatedBy, theirs.rev <= note.rev else {
                 throw VaultWriteError.nameTaken
             }
+            replacedSidecar = theirs.transcript?.file
         }
         if let sidecar {
             let url = dir.appendingPathComponent(sidecar.name)
@@ -144,6 +147,9 @@ public struct VaultWriter: Sendable {
         try record(base)
         // A change made on the phone while this ran stays local and moves next time
         guard (try? Data(contentsOf: localNote)) == noteData else { throw VaultWriteError.changedDuringMove }
+        if let old = replacedSidecar, old != sidecar?.name, old.hasPrefix("\(note.id).") && old.hasSuffix(".transcript.json") && !old.contains("/") {
+            try? coordinatedDelete(dir.appendingPathComponent(old))
+        }
         if let sidecar { try? FileManager.default.removeItem(at: localDir.appendingPathComponent(sidecar.name)) }
         try FileManager.default.removeItem(at: localNote)
         return base
@@ -179,6 +185,33 @@ public struct VaultWriter: Sendable {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
         try writeFolder(folder, in: dir)
         return folder
+    }
+
+    /// Brings folders made on the phone before a vault was chosen into this vault: a vault folder
+    /// with the same name (letter case ignored) is used, otherwise one is made. Returns the
+    /// phone's folder ID mapped to the vault's.
+    public func adoptFolders(_ phoneFolders: [Folder], existing: [Folder], deviceID: String, now: Date) throws -> [String: String] {
+        var map: [String: String] = [:]
+        var known = existing
+        for folder in phoneFolders {
+            if let same = known.first(where: { $0.name.compare(folder.name, options: .caseInsensitive) == .orderedSame }) {
+                map[folder.id] = same.id
+            } else {
+                let made = try createFolder(named: folder.name, deviceID: deviceID, now: now)
+                known.append(made)
+                map[folder.id] = made.id
+            }
+        }
+        return map
+    }
+
+    /// Removes a folder that holds nothing but its `_folder.json` (the phone's own folder, once its
+    /// meetings have moved into the vault). A folder with anything else in it stays.
+    public func removeEmptyFolder(_ id: String) throws {
+        let dir = root.appendingPathComponent(try directory(of: id))
+        let items = try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0 != ".DS_Store" }
+        guard items == ["_folder.json"] else { return }
+        try coordinatedDelete(dir)
     }
 
     /// Renames a folder this phone made: its directory and its `_folder.json`. Notes inside keep

@@ -1,6 +1,8 @@
 #!/bin/bash
 # Builds the iPhone app and uploads it to TestFlight (internal testing), from this Mac with no one
-# at it. Signing is automatic, through an App Store Connect API key.
+# at it. The archive is built unsigned and the export signs it for the App Store, automatically,
+# through an App Store Connect API key, so no registered iPhone is needed (signing the archive
+# itself would want a development profile, which needs one).
 #
 # Account details never enter the repository. They live in ~/.config/quire/testflight.env:
 #   TEAM_ID=...            the Apple Developer team ID
@@ -43,7 +45,7 @@ xcodebuild archive -project "$here/Quire.xcodeproj" -scheme Quire -configuration
   -destination 'generic/platform=iOS' -archivePath "$work/Quire.xcarchive" \
   -derivedDataPath "$work/dd" -clonedSourcePackagesDirPath "${QUIRE_BUILD_DIR:-$HOME/Developer/cargo-target}/ios-spm" \
   -disableAutomaticPackageResolution \
-  DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION="$build" \
+  DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION="$build" \
   "${auth[@]}" > "$work/archive.log" 2>&1 || { grep -E "error:" "$work/archive.log" | sort -u | head -20; echo "Archive failed; full log: $work/archive.log" >&2; exit 1; }
 
 destination=export

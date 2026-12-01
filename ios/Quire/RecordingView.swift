@@ -67,6 +67,8 @@ struct RecordingView: View {
     let folderID: String?
     /// A recording of your own thoughts (PN4): no reminder, since it is just you
     var thoughts = false
+    /// Continue recording: the meeting this recording is added to (2026-12-01)
+    var resume: VaultMeeting? = nil
     var onFinished: () -> Void
     @State private var showReminder = reminderEnabled()
     @State private var levels: [Float] = Array(repeating: 0, count: 40)
@@ -89,7 +91,8 @@ struct RecordingView: View {
                 Spacer()
             }
             VStack(spacing: 4) {
-                Text("New Recording").font(.serifTitle(26)).foregroundStyle(Theme.ink)
+                Text(resume.map { "Continuing \u{201C}\($0.note.title)\u{201D}" } ?? "New Recording").font(.serifTitle(26)).foregroundStyle(Theme.ink)
+                    .multilineTextAlignment(.center).lineLimit(2)
                 Text(transcriptOnly ? "\(destination) · Transcript only" : destination).font(.subheadline).foregroundStyle(Theme.inkMuted)
             }
             waveform.frame(height: 70).accessibilityHidden(true)
@@ -109,7 +112,15 @@ struct RecordingView: View {
             }
         }
         .padding(20)
-        .background(alignment: .bottom) { RecordingHills().ignoresSafeArea() }
+        // The hills sit on the screen's real bottom edge, under the home bar, not above it: the
+        // container reaches past the safe area, then puts the fixed-height hills at its foot
+        .background {
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                RecordingHills()
+            }
+            .ignoresSafeArea(edges: .bottom)
+        }
         .background(Theme.paper.ignoresSafeArea())
         .overlay(alignment: .bottom) {
             if showReminder { ConsentReminder(shown: $showReminder).padding(.bottom, 12) }
@@ -118,7 +129,7 @@ struct RecordingView: View {
             if thoughts { showReminder = false }
             await recorder.start(
                 title: thoughts ? defaultThoughtsTitle(Date()) : defaultRecordingTitle(Date()), transcriptOnly: transcriptOnly,
-                modelDirectory: models.directory, retention: currentRetention(), folderID: folderID, kind: thoughts ? thoughtsKind : nil)
+                modelDirectory: models.directory, retention: currentRetention(), folderID: folderID, kind: thoughts ? thoughtsKind : nil, resume: resume)
         }
         .onDisappear { recorder.cancel() }
         .onChange(of: recorder.level) { _, level in
@@ -135,8 +146,9 @@ struct RecordingView: View {
 
     /// Where the recording goes, like the concept's breadcrumb
     private var destination: String {
-        guard vault.rootURL != nil else { return "On this iPhone" }
-        return "Vault › " + (vault.contents.folders.first { $0.id == folderID }?.name ?? "Unfiled")
+        let folder = vault.folders.first { $0.id == folderID }?.name
+        guard vault.rootURL != nil else { return folder.map { "On this iPhone › \($0)" } ?? "On this iPhone" }
+        return "Vault › " + (folder ?? "Unfiled")
     }
 
     /// Sage bars, mirrored around the middle like the concept's waveform
@@ -233,10 +245,10 @@ struct RecordStartView: View {
                     Text("Transcript only saves no audio file. Whether you need people's consent depends on where you and they are, and it does not change with this setting.")
                 }
                 Section {
-                    if vault.rootURL != nil {
+                    if vault.rootURL != nil || !vault.folders.isEmpty {
                         Picker("Save in", selection: $folderID) {
                             Text("Unfiled").tag(String?.none)
-                            ForEach(vault.contents.folders, id: \.id) { Text($0.name).tag(Optional($0.id)) }
+                            ForEach(vault.folders, id: \.id) { Text($0.name).tag(Optional($0.id)) }
                         }
                     } else {
                         Text("On this iPhone").foregroundStyle(Theme.ink)
@@ -263,7 +275,7 @@ struct RecordStartView: View {
             .navigationTitle("Record")
             .onAppear {
                 // A folder that has gone since is not offered
-                if vault.state == .ready, let id = folderID, !vault.contents.folders.contains(where: { $0.id == id }) { folderID = nil }
+                if vault.state == .ready || vault.rootURL == nil, let id = folderID, !vault.folders.contains(where: { $0.id == id }) { folderID = nil }
             }
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.audio]) { result in

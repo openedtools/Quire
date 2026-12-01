@@ -3,6 +3,7 @@
 // not available the app says why instead (PI18). All content is made up.
 
 import RecordingKit
+import VaultKit
 import XCTest
 
 final class AssistUITests: XCTestCase {
@@ -95,5 +96,48 @@ final class AssistUITests: XCTestCase {
         app.buttons["Summary"].tap()
         XCTAssertFalse(app.buttons["Summarize again"].exists)
         XCTAssertFalse(app.buttons["Summarize"].exists, "desktop meetings keep their own summaries (PI20)")
+    }
+}
+
+/// Continue recording (2026-12-01): a phone meeting offers it, the recording screen names the
+/// meeting, and a start that fails (the simulator's stand-in model) leaves the meeting untouched.
+final class ContinueUITests: XCTestCase {
+    private let device = "dev-7e570003"
+
+    @MainActor func testAPhoneMeetingCanBeContinuedAndAFailedStartChangesNothing() throws {
+        let source = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("docs/vault-fixtures/canonical")
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent("vault-\(UUID().uuidString)")
+        try FileManager.default.copyItem(at: source, to: copy)
+        var session = RecordingSession(folder: copy, title: "Pond benches", started: Date().addingTimeInterval(-600), deviceID: device, transcriptOnly: true)
+        for (i, line) in ["Welcome to the pond committee.", "We agreed to buy two benches."].enumerated() {
+            try session.add(text: line, start: Double(i * 20), end: Double(i * 20 + 15))
+        }
+        try session.finish(at: Date().addingTimeInterval(-500), duration: 40)
+
+        let app = XCUIApplication()
+        app.launchEnvironment["QUIRE_FRESH_DEFAULTS"] = "1"
+        app.launchEnvironment["QUIRE_VAULT_PATH"] = copy.path
+        app.launchEnvironment["QUIRE_DEVICE_ID"] = device
+        app.launchEnvironment["QUIRE_MODEL_DIR"] = NSTemporaryDirectory()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Unfiled"].waitForExistence(timeout: 10))
+        app.buttons.containing(.staticText, identifier: "Unfiled").firstMatch.tap()
+        app.staticTexts["Pond benches"].tap()
+        app.buttons["More"].tap()
+        app.buttons["Continue recording"].tap()
+        XCTAssertTrue(app.staticTexts["Continuing \u{201C}Pond benches\u{201D}"].waitForExistence(timeout: 5))
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "continue-recording"
+        shot.lifetime = .keepAlways
+        add(shot)
+        // The stand-in model cannot start; the meeting must be exactly as it was
+        _ = app.staticTexts["The recording could not start."].waitForExistence(timeout: 10)
+        let note = try parseNote(Data(contentsOf: session.noteURL))
+        XCTAssertEqual(note.title, "Pond benches")
+        let ref = try XCTUnwrap(note.transcript)
+        let (_, lines) = try parseSidecar(Data(contentsOf: copy.appendingPathComponent(ref.file)))
+        XCTAssertEqual(lines.count, 2)
     }
 }

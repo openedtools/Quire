@@ -46,10 +46,34 @@ struct PendingFolders: @unchecked Sendable {
         defaults.set(all, forKey: pendingFoldersKey)
     }
 
+    /// The folder a meeting goes into: a phone folder that has joined the vault already stands for
+    /// the vault's folder, so a recording filed while the hand-over ran still lands in it.
     func get(_ id: String) -> String? {
-        (defaults.dictionary(forKey: pendingFoldersKey) as? [String: String])?[id]
+        let raw = (defaults.dictionary(forKey: pendingFoldersKey) as? [String: String])?[id]
+        return raw.map { adopted[$0] ?? $0 }
+    }
+
+    /// Phone folders that joined the vault: phone folder ID to the vault's.
+    var adopted: [String: String] { defaults.dictionary(forKey: adoptedFoldersKey) as? [String: String] ?? [:] }
+
+    /// Records a hand-over and points every waiting meeting, and the folder used last, at the
+    /// vault's folder.
+    func adopt(_ map: [String: String]) {
+        guard !map.isEmpty else { return }
+        defaults.set(adopted.merging(map) { _, new in new }, forKey: adoptedFoldersKey)
+        var all = defaults.dictionary(forKey: pendingFoldersKey) as? [String: String] ?? [:]
+        for (id, folder) in all { if let to = map[folder] { all[id] = to } }
+        defaults.set(all, forKey: pendingFoldersKey)
+        if let last = defaults.string(forKey: lastFolderKey), let to = map[last] { defaults.set(to, forKey: lastFolderKey) }
+    }
+
+    /// Every folder a meeting is waiting for, including recordings and imports still running.
+    var waitingFolders: Set<String> {
+        Set((defaults.dictionary(forKey: pendingFoldersKey) as? [String: String] ?? [:]).values.map { adopted[$0] ?? $0 })
     }
 }
+
+private let adoptedFoldersKey = "adoptedPhoneFolders"
 
 /// What the phone last wrote for each of its notes in the vault (never in the vault itself).
 func baseStoreURL() -> URL {
@@ -97,11 +121,32 @@ func housekeep(
     var vaultNotes: [Note] = []
     if let vaultRoot {
         let writer = VaultWriter(root: vaultRoot)
+        // Folders made on this iPhone before the vault was chosen join it, matched by name, and
+        // their meetings go into them
+        let phoneFolders = (try? VaultReader(root: local).read().folders) ?? []
+        var adopted: [String: String] = [:]
+        // Not while iCloud is still bringing folders down: a folder of the same name may be one
+        // of them, and making another would duplicate it
+        if !phoneFolders.isEmpty, let existing = try? VaultReader(root: vaultRoot).read(), existing.waitingForICloud == 0 {
+            adopted = (try? writer.adoptFolders(phoneFolders, existing: existing.folders, deviceID: deviceID, now: now)) ?? [:]
+            folders.adopt(adopted)
+        }
+        let phoneFolderIDs = Set(phoneFolders.map(\.id))
         for note in localNotes() {
             let url = local.appendingPathComponent("\(note.id).md")
+            var folderID = folders.get(note.id)
+            if let id = folderID, phoneFolderIDs.contains(id) {
+                // (Only a folder that has not joined yet still has its phone ID here)
+                // Its folder is not in the vault yet: the meeting waits rather than lose its folder
+                guard let inVault = adopted[id] else {
+                    result.problem = result.problem ?? "A recording could not move to the vault yet. It stays on this iPhone and is tried again."
+                    continue
+                }
+                folderID = inVault
+            }
             do {
                 do {
-                    _ = try writer.moveIn(note: url, folderID: folders.get(note.id)) { try bases.set($0) }
+                    _ = try writer.moveIn(note: url, folderID: folderID) { try bases.set($0) }
                 } catch VaultWriteError.noSuchFolder {
                     // The folder was removed on the desktop: unfiled instead
                     _ = try writer.moveIn(note: url, folderID: nil) { try bases.set($0) }
@@ -112,7 +157,14 @@ func housekeep(
                 result.problem = result.problem ?? moveProblem(error)
             }
         }
-        vaultNotes = ((try? VaultReader(root: vaultRoot).read().meetings) ?? []).map(\.note)
+        // A meeting being continued is left alone: its vault copy still has the old deadline
+        vaultNotes = ((try? VaultReader(root: vaultRoot).read().meetings) ?? []).map(\.note).filter { !InProgress.contains($0.id) }
+        // A phone folder no meeting waits for any more goes (recordings still running included);
+        // it lives on in the vault
+        let waitingFor = folders.waitingFolders
+        for folder in phoneFolders where adopted[folder.id] != nil && !waitingFor.contains(folder.id) {
+            try? VaultWriter(root: local).removeEmptyFolder(folder.id)
+        }
     }
 
     let remaining = localNotes()
@@ -223,10 +275,8 @@ final class Housekeeper {
     func folderWork<T: Sendable>(vault: VaultStore, _ work: @escaping @Sendable (VaultWriter) throws -> T) async -> T? {
         var made: T?
         await serially {
-            guard let root = vault.rootURL else {
-                self.notice = "Choose the vault folder in Settings first."
-                return
-            }
+            // Before a vault folder is chosen, folders are made on this iPhone and move in later
+            let root = vault.rootURL ?? localVaultFolder()
             let result: Result<T, Error> = await Task.detached { Result { try work(VaultWriter(root: root)) } }.value
             switch result {
             case let .success(value): made = value
@@ -238,6 +288,7 @@ final class Housekeeper {
                 }
             }
             vault.reload()
+            vault.reloadLocal()
         }
         return made
     }
@@ -249,6 +300,7 @@ final class Housekeeper {
             let local = localVaultFolder().appendingPathComponent("\(id).md")
             if FileManager.default.fileExists(atPath: local.path) {
                 PendingFolders().set(id, folderID)
+                vault.reloadLocal()
                 return
             }
             guard let root = vault.rootURL else { return }

@@ -47,7 +47,7 @@ func assistProblem(_ error: Error) -> String {
     switch error as? TextModelError {
     case let .unavailable(reason)?: reason
     case .unsupportedLanguage?: "Summaries and Ask are not available in this meeting's language yet."
-    case .refused?: "The summary could not be made: Apple's model declined this content. The transcript is unaffected."
+    case .refused?: "The summary could not be made: the model declined this content. The transcript is unaffected."
     case .nothingToSummarize?: "There is no transcript to work from yet."
     case .tooLong?, .emptyAnswer?: "The model could not finish. Try again."
     case nil: error is CancellationError ? "Stopped." : "The model could not finish. Try again."

@@ -20,7 +20,11 @@ targets:
   Quire:
     type: application
     platform: iOS
-    sources: [Quire]
+    sources:
+      - Quire
+      # The desktop's dated cloud price file, one file for both apps (plan IQ)
+      - path: ../frontend/src/config/cloud-prices.json
+        buildPhase: resources
     dependencies:
       - package: VaultKit
         product: VaultKit
@@ -31,11 +35,30 @@ targets:
       path: Quire/Info.plist
       properties:
         CFBundleDisplayName: Quire
+        # From the build settings, so each TestFlight upload carries its own build number
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         ITSAppUsesNonExemptEncryption: false
         NSMicrophoneUsageDescription: Quire records meetings and transcribes them on this iPhone.
         UIBackgroundModes: [audio, fetch]
+        # Share → Quire: a call recording from the Phone app (saved in Notes), a voice memo or any
+        # audio file can be sent to Quire, which copies it in and transcribes it on this iPhone
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Audio recording
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.audio
+              - public.mpeg-4-audio
+              - com.apple.m4a-audio
+              - com.apple.coreaudio-format
+              - public.aac-audio
+              - public.mp3
+              - com.microsoft.waveform-audio
+              - public.aiff-audio
+        LSSupportsOpeningDocumentsInPlace: false
         BGTaskSchedulerPermittedIdentifiers: [com.openedtools.notes.sweep]
     settings:
       base:
@@ -45,7 +68,7 @@ targets:
         SWIFT_VERSION: "6.0"
         GENERATE_INFOPLIST_FILE: NO
         CURRENT_PROJECT_VERSION: "1"
-        MARKETING_VERSION: "0.1.0"
+        MARKETING_VERSION: "1.0"
   QuireTests:
     type: bundle.unit-test
     platform: iOS
@@ -66,6 +89,8 @@ targets:
       - target: Quire
       - package: VaultKit
         product: RecordingKit
+      - package: VaultKit
+        product: VaultKit
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

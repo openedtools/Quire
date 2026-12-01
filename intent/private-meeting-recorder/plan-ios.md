@@ -150,6 +150,71 @@ The owner is away from this Mac for two weeks, so the phone checks for I2 to I4 
 * **Then, from this Mac:** the key file is moved out of iCloud Drive into private storage, the script uploads, and the owner installs from the TestFlight app and runs the I2 to I4 checklists on the phone.
 * Internal testing needs no Apple review. External testers (anyone outside the developer account) would need a short review and a privacy policy page, and are not planned.
 
+## IQ. Cloud summaries and Ask on the phone
+
+Status: asked for and approved by the owner on 2026-11-30 ("Cloud summaries", with the account steps for TestFlight), after desktop Phase Q. Covers F-IOS-AI-4, F-IOS-PRIV-4 and 5, AC-IOS-11. Branch `enhance/quire-ios-cloud`. Same rules: tests first, one commit per work package, independent review. Soniox, live words and line editing on the phone were offered and not chosen this round.
+
+### What the research found
+* Apple's on-device model has a 4,096-token window, so an hour-long meeting needs many calls and a few minutes; the owner finds the local models too slow on the desktop for the same reason.
+* The phone already reaches its model through one small interface (`TextModel` in RecordingKit), used by summaries, Ask, names and "Make it a prompt", so a cloud model plugs in without changing those.
+* The desktop's cloud providers (Phase C and Q) are OpenAI, Anthropic and Google; it sends the whole transcript in one call to them, with the same instructions as for local models. Its dated price file `frontend/src/config/cloud-prices.json` gives the cost guide.
+* The spec already allows this: F-IOS-PRIV-4 puts a cloud provider behind the same "Allow sending data to cloud services" switch, off by default, and F-IOS-PRIV-5 keeps keys in the Keychain.
+
+### Decisions (taken as recommended)
+* **PIQ1. Providers.** Gemini, OpenAI and Claude, with the desktop's models and prices; Apple's model stays the default and the choice when the switch is off.
+* **PIQ2. The switch.** A "Cloud services" section in Settings, off by default, with the desktop's confirmation wording; turning it off sends nothing more at once.
+* **PIQ3. Keys.** In the iOS Keychain, on this iPhone only (not synced to iCloud Keychain), never shown again, never in the vault or the settings file.
+* **PIQ4. Cost guide.** The desktop's price file is built into the app (one file for both), each model shows its cost for an hour-long meeting, the cheapest is marked, the date the prices were checked is shown, and Gemini's free-tier caveat is shown.
+* **PIQ5. What is sent.** Exactly what Apple's model gets: the transcript (whole, in one call where it fits), your notes and the question, with the desktop's instructions. Nothing else, and only to the provider you chose.
+
+### Order of work
+* **IQ1** RecordingKit: the request for each provider, reading the answer and its errors in plain words, the cost guide, all tested without a network; **IQ2** the app: the switch, the Keychain, the choice in Settings, every summary, answer and name going through the chosen model; **IQ3** UI test with a stand-in provider (debug builds only), the network test, review; then a TestFlight build.
+
+### Your checklist after IQ (on your phone, through TestFlight)
+* In Settings, turn on cloud services, choose Gemini, paste a key from Google AI Studio, record a short made-up talk, and check the summary arrives in seconds; ask a question and tap its time; turn cloud services off and check Apple's model is used again.
+
+## IF. Folders without a vault, and phone calls through Share
+
+Status: asked for and approved by the owner on 2026-11-30 after trying TestFlight build 1.0 (38): "no folder management", and "with Granola you can make a call through it; can Quire transcribe a call?". Choices: folders without a vault (recommended; deleting folders, moving from the list and renaming desktop folders were offered and not chosen), and Share → Quire for calls (recommended). Branch `enhance/quire-ios-cloud`, with IQ.
+
+### What the research found
+* Folders worked only once a vault folder was chosen: without one, New folder and Move to folder were hidden, which looked like no folder management at all.
+* Granola transcribes calls by placing them itself: an outbound call through its own dialer over an internet phone service, with your number verified as caller ID, because iOS lets an app use the microphone during a call only when the call is the app's own. It cannot transcribe incoming calls. For Quire that would mean a paid phone service and a server in the middle of every call, against the intent (no server, nothing leaves the phone).
+* iOS 18.1 and later record calls in the Phone app itself (both sides hear that the call is recorded) and keep the recording in Notes, from where it can be shared. An app that declares it opens audio files is offered in the Share sheet, with no share extension.
+
+### What was built
+* **Folders before a vault folder is chosen:** made, renamed and filed into on this iPhone, in the app's own folder (the vault format). Home lists them; recording, import and Move to folder offer them. When a vault folder is chosen, each joins the vault matched by name (letter case ignored), or is made there, and its meetings move into it; a meeting whose folder cannot join yet waits on the phone instead of losing its folder.
+* **Share → Quire:** the app opens audio files (m4a, caf, aac, mp3, wav, aiff), copied in, never edited in place. A shared call recording, voice memo or file is transcribed on this iPhone as an import, with speakers, summary and Ask; if the speech model is not downloaded yet, the app says so.
+
+### Review record
+Independent review: fixed with tests:
+* **A recording still running when the vault is chosen keeps its folder.** The hand-over now points every waiting meeting and the last-used folder at the vault's folder, remembers the hand-over for a choice made afterwards, and removes a phone folder only when nothing waits for it.
+* **The hand-over is not repeated.** Two phone folders of the same name become one, and a second run makes no new folders.
+* **No duplicate folder while iCloud is still downloading.** The hand-over waits until it is done, so it cannot make a duplicate of a folder still arriving.
+* **Meetings tab.** It no longer shows "No meetings yet" over the phone's folders when no vault is chosen.
+* **Renaming a phone folder leaves the vault's records alone.**
+* **Move to folder follows a move.**
+* **Share import.** Shared recordings are imported one at a time, never during a recording. Each gets the default name, so it is named and summarized afterwards like a recording. Only Quire's own copy in its inbox is ever removed, and copies left by an interrupted import go after a day.
+
+Left as known limits:
+* An import reads the whole recording into memory, as imports from Files already did, which for a call of several hours may be more than an older iPhone allows.
+* Whether Notes offers Quire for a call recording, rather than only Files and other apps, needs a check on the phone; a share extension would be the fallback.
+* Home lists the phone's folders when no vault is chosen, but not while a chosen vault cannot be reached.
+
+### Your checklist
+* Without choosing a vault folder: make a folder in Meetings, record into it, move a meeting into it. Then choose the vault folder and check the folder and its meetings appear there.
+* Record a short call with the Phone app's record button (iOS 18.1 or later), open the recording in Notes, Share, Quire, and check the transcript.
+
+## IC. Continue recording
+
+Status: asked for by the owner on 2026-12-01 with the desktop's Phase C2, the same four choices (Continue on the meeting and on Home; a divider, times running on; the summary or prompt made again; with earlier audio deleted, only the new audio kept). Branch `enhance/quire-ios-cloud`.
+
+### What was built
+* A finished meeting of the phone's own resumes in the app's own folder (`RecordingSession(resuming:)`): its lines stay, the new part's times run on from the end of its audio (or of its last line), and its summary, speakers, notes, folder, kind and every other field stay; only the transcript, end, length, audio status and deadline change, and a `continued` list in the note records where each part starts. When it ends it moves back over its vault copy, which the phone wrote, and the old transcript file there is removed.
+* Audio: the part is written beside the meeting's AAC file and appended at Stop (ADTS frames join by appending); with the earlier audio deleted, the new file starts with silence as long as the earlier part. The part starts at the audio file's real length, since AAC adds a little padding per file.
+* A failed start never touches the meeting: only the new part's own file goes. The retention sweep leaves a meeting being continued alone.
+* Continue recording in the meeting's menu (recorded meetings only), "Continue 'name'" on Home for the most recent, the screen titled "Continuing 'name'", thoughts without the reminder, the summary or prompt made again, and a "Continued at 14:05" divider.
+
 ## Your checklist after I1 (needs your phone and a Mac)
 * Connect the iPhone to this Mac once, trust it, and sign in to Xcode with your Apple ID; I install the app. Open it, choose the `Quire` vault folder in iCloud Drive, read the disclosure, and check that your desktop meetings, folders and people appear, read-only.
 
@@ -185,3 +250,6 @@ The owner is away from this Mac for two weeks, so the phone checks for I2 to I4 
 | I5.4 | Fixes for whatever the checks find | Found and fixed: the fourth speaker colour failed AA behind its initial (3.7:1), so the phone now uses the desktop's eight speaker colours, each a soft fill with its own ink; the serif titles did not grow with the text size; the consent reminder cut off its text at large sizes (it now scrolls); the Ask question field had no spoken label and was squeezed at large sizes (it now stacks); some links and close buttons used the system blue instead of the app's terracotta. A test pins the phone's colours to the desktop's `tokens.css` | AC-IOS-10, F-IOS-UI-1 |
 | I5 review | n/a | Independent review: three important and six minor findings, fixed with tests. Important: speech held while the phone is warm is kept as 16-bit samples (half the memory) and a hold past half an hour stops and saves the recording instead of growing; at "critical" the rest of the transcript waits for the phone to cool, also after the recording stops, and the heat is watched until the transcript is finished; the heat note has its own line and never erases a save or transcription warning. Minor: a summary on a warm phone waits and starts by itself when it cools; the warm note clears once stopped; tests with a stand-in transcriber prove pieces wait and then finish; the serif titles use text styles, so they follow text-size changes while the app is open; the label check scrolls each screen to the bottom; the colour test covers warnings and the sage label on cards and grouped rows, and fails if a token is missing from `tokens.css`. Known gap: if iOS ends the app during a long hold, the audio of that stretch is kept but its lines are not; they are not recovered from the audio file in this version | Review against `plan-ios.md`, `spec-ios.md` and the desktop's consent page and tokens |
 | After I5 | n/a | The owner's requests (2026-11-03): one-tap Copy on Transcript, Summary, Notes and every Ask answer (the transcript as `[mm:ss] Speaker: text` lines), and a closer match to the concept: the record button's ring, folder cards, a tinted tab control, solid speaker circles (the desktop's speaker inks, which pass AA under a light initial), the player with a large play button, Ask in a sheet from the toolbar, the recording breadcrumb and landscapes. Return now asks the question in Ask | Owner feedback on the screenshots |
+| IQ2, IQ3 | One commit per work package | The app side, its screen test and the review fixes landed in one commit | The Settings sections, the model choice and the stand-in provider are tested together on one screen |
+| IQ review | n/a | Independent review: nothing can be sent with the switch off or to another address, keys stay on this iPhone. Fixed with tests: Gemini's errors (a list, not an object) now show their message and a refused key says so; an OpenAI refusal reads as a refusal; an answer cut off at the length limit is never saved as a whole summary; "Making the summary with Google" instead of "on this iPhone" for a cloud summary, and a refusal no longer blames Apple's model; the key field offers no password AutoFill (which could save it in iCloud Keychain); saved keys are read from the Keychain once and observed, so reasons and buttons follow Settings; the test stand-in sits after the switch check; a test proves the price file is in the app. The accessibility screen test scrolled back further than it had scrolled, which closed the now longer Settings sheet; it scrolls back only as far as it went | Review against this plan, `spec-ios.md` and the desktop's cloud code |
+| TestFlight build 1 | n/a | Recording froze at 0:00 and the app stopped, twice, on the owner's iPhone. The microphone tap was a closure written inside the main-actor recorder, so Swift 6 checked for the main thread when iOS called it on its audio thread, and stopped the app at the first buffer. The simulator never delivers microphone buffers, so no test reached it. The tap is now built outside the main actor and hands each buffer to the main actor; the background housekeeping task is registered on the main queue for the same reason. A test calls the tap from another thread, as the audio hardware does | First run on a real device |

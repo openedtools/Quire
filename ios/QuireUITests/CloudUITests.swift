@@ -1,0 +1,140 @@
+// IQ3 (AC-IOS-11, F-IOS-AI-4): cloud summaries and Ask on screen, with a stand-in provider that
+// answers in Google's shape without any network (QUIRE_CLOUD_STUB, debug builds only). The
+// switch asks first, the key goes to the Keychain, each model shows its cost, and the summary
+// and answer name the cloud model. All content is made up.
+
+import RecordingKit
+import XCTest
+
+final class CloudUITests: XCTestCase {
+    private let device = "dev-7e570002"
+
+    private func vaultWithPhoneMeeting() throws -> String {
+        let source = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("docs/vault-fixtures/canonical")
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent("vault-\(UUID().uuidString)")
+        try FileManager.default.copyItem(at: source, to: copy)
+        var session = RecordingSession(folder: copy, title: "Pond benches", started: Date().addingTimeInterval(-600), deviceID: device, transcriptOnly: true)
+        let lines = [
+            "Welcome everyone, this is the pond committee.",
+            "The water tap by the gate costs forty pounds to fix.",
+            "We agreed to buy two benches for the pond.",
+            "Sam will order the benches by Friday.",
+        ]
+        for (i, line) in lines.enumerated() { try session.add(text: line, start: Double(i * 20), end: Double(i * 20 + 15)) }
+        try session.finish(at: Date().addingTimeInterval(-500), duration: 80)
+        return copy.path
+    }
+
+    @MainActor private func keep(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    @MainActor private func openSettings(_ app: XCUIApplication) {
+        app.buttons["Settings"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor private func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
+        var tries = 0
+        while !element.isHittable && tries < 8 {
+            app.swipeUp()
+            tries += 1
+        }
+    }
+
+    @MainActor func testACloudModelSummarizesAndAnswersOnceTheSwitchIsOn() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["QUIRE_FRESH_DEFAULTS"] = "1"
+        app.launchEnvironment["QUIRE_VAULT_PATH"] = try vaultWithPhoneMeeting()
+        app.launchEnvironment["QUIRE_DEVICE_ID"] = device
+        app.launchEnvironment["QUIRE_CLOUD_STUB"] = "1"
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Unfiled"].waitForExistence(timeout: 10))
+
+        openSettings(app)
+        let toggle = app.switches["Allow sending data to cloud services"]
+        scrollTo(toggle, in: app)
+        XCTAssertEqual(toggle.value as? String, "0", "cloud services start off")
+        // Choosing a provider with the switch off says Apple's model is still used
+        let picker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Model'")).firstMatch
+        scrollTo(picker, in: app)
+        picker.tap()
+        app.buttons["Gemini (Google)"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'Turn on cloud services above'")).firstMatch.waitForExistence(timeout: 3))
+
+        // The switch asks first, with the desktop's wording
+        scrollTo(toggle, in: app)
+        toggle.switches.firstMatch.tap()
+        let alert = app.alerts["Allow cloud services?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 3))
+        XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS 'only to that provider'")).firstMatch.exists)
+        alert.buttons["Allow"].tap()
+        XCTAssertEqual(toggle.value as? String, "1")
+
+        // Each model's cost, and the cheapest named
+        let cost = app.staticTexts["cloud-cost-line"]
+        scrollTo(cost, in: app)
+        XCTAssertTrue(cost.label.contains("for an hour-long meeting"), cost.label)
+        XCTAssertTrue(cost.label.contains("Prices checked"), cost.label)
+
+        // The key goes to the Keychain and is never shown again (a key left by an earlier run goes first)
+        let key = app.secureTextFields["Google API key"]
+        scrollTo(key, in: app)
+        let leftover = app.buttons["Remove key"]
+        if leftover.waitForExistence(timeout: 2) { leftover.tap() }
+        XCTAssertTrue(app.buttons["Get a key"].waitForExistence(timeout: 3))
+        app.swipeUp()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'Add your Google key'")).firstMatch.exists)
+        key.tap()
+        key.typeText("test-key-not-real")
+        app.buttons["Save key"].tap()
+        XCTAssertTrue(app.buttons["Remove key"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'test-key-not-real'")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'sends the transcript and your notes to Google'")).firstMatch.exists)
+        keep(app, "cloud-settings")
+        app.buttons["Done"].tap()
+
+        // Ask: the answer comes from the stand-in provider, with a time to tap
+        app.buttons.containing(.staticText, identifier: "Unfiled").firstMatch.tap()
+        app.staticTexts["Pond benches"].tap()
+        app.buttons["Ask about this meeting"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'Answers are made by Google'")).firstMatch.waitForExistence(timeout: 3))
+        let field = app.textFields["Question about this meeting"]
+        field.tap()
+        field.typeText("How much does the water tap cost?")
+        app.buttons["Ask"].tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'forty pounds'")).firstMatch.waitForExistence(timeout: 10))
+        let citation = app.buttons["Go to 00:20"]
+        XCTAssertTrue(citation.exists, "a citation on a supplied line is kept")
+        keep(app, "cloud-answer")
+        if app.buttons["Done"].exists { app.buttons["Done"].tap() }
+
+        // The summary names the cloud model, not this iPhone
+        app.buttons["Summary"].tap()
+        app.buttons["Summarize"].tap()
+        XCTAssertTrue(app.staticTexts["AI generated by gemini-2.5-flash-lite."].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'agreed to buy two benches'")).firstMatch.exists)
+        keep(app, "cloud-summary")
+
+        // Turning the switch off goes back to Apple's model, and the key can be removed
+        var back = 0
+        while !app.buttons["Settings"].exists && back < 4 {
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+            back += 1
+        }
+        openSettings(app)
+        scrollTo(toggle, in: app)
+        toggle.switches.firstMatch.tap()
+        XCTAssertEqual(toggle.value as? String, "0")
+        let remove = app.buttons["Remove key"]
+        scrollTo(remove, in: app)
+        remove.tap()
+        XCTAssertTrue(app.buttons["Get a key"].waitForExistence(timeout: 3))
+    }
+}

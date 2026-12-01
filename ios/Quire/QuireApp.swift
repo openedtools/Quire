@@ -19,12 +19,15 @@ struct QuireApp: App {
             UserDefaults.standard.removePersistentDomain(forName: id)
         }
         #endif
+        clearOldSharedCopies()
         let vault = VaultStore()
         let housekeeper = Housekeeper()
         _vault = State(initialValue: vault)
         _housekeeper = State(initialValue: housekeeper)
         // iOS gives no timer guarantee: this runs when iOS decides (PI17)
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: Housekeeper.taskID, using: nil) { task in
+        // On the main queue: the handler is written in main-actor code, and on a background queue
+        // Swift's run-time check would stop the app when iOS starts the task
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: Housekeeper.taskID, using: .main) { task in
             nonisolated(unsafe) let task = task
             let work = Task { @MainActor in
                 Housekeeper.scheduleBackground()

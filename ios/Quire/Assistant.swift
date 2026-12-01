@@ -73,12 +73,14 @@ final class Assistant {
 
     func summarize(_ id: String, vault: VaultStore, housekeeper: Housekeeper) {
         guard tasks[id] == nil else { return }
-        if let reason = AppleModel.unavailableReason {
+        if let reason = assistUnavailableReason() {
             work[id] = .failed(reason)
             return
         }
-        // A warm phone makes no summary until it cools (PI22); it starts by itself then
-        if heatAction(ProcessInfo.processInfo.thermalState) != .normal {
+        let model = currentModel()
+        // A warm phone makes no summary on the device until it cools (PI22); it starts by itself
+        // then. A cloud summary does not warm the phone.
+        if model is AppleModel, heatAction(ProcessInfo.processInfo.thermalState) != .normal {
             work[id] = .waitingToCool
             waiting[id] = { [weak self] in self?.summarize(id, vault: vault, housekeeper: housekeeper) }
             return
@@ -108,12 +110,12 @@ final class Assistant {
                 let speakers = Dictionary(meeting.note.speakers.map { ($0.slot, $0.name) }, uniquingKeysWith: { a, _ in a })
                 // Thoughts become one clear prompt instead of meeting notes (PN4)
                 let markdown = isThoughts(meeting.note)
-                    ? try await makePrompt(segments: meeting.segments ?? [], model: AppleModel())
-                    : try await Summarizer(model: AppleModel()).summarize(
+                    ? try await makePrompt(segments: meeting.segments ?? [], model: model)
+                    : try await Summarizer(model: model).summarize(
                         segments: meeting.segments ?? [], speakers: speakers, notes: bodySections(meeting.note.body).notes)
                 try Task.checkCancellation()
-                let model = AppleModel().name
-                await housekeeper.change(id, vault: vault) { setSummary(&$0, markdown: markdown, model: model, now: Date(), deviceID: phoneDeviceID()) }
+                let modelName = model.name
+                await housekeeper.change(id, vault: vault) { setSummary(&$0, markdown: markdown, model: modelName, now: Date(), deviceID: phoneDeviceID()) }
                 work[id] = nil
             } catch {
                 work[id] = error is CancellationError ? nil : .failed(assistProblem(error))
@@ -121,22 +123,23 @@ final class Assistant {
         }
     }
 
-    /// A name for the meeting from Apple's model, in the format from Settings (plan PL1).
+    /// A name for the meeting from the chosen model, in the format from Settings (plan PL1).
     func suggestName(_ meeting: VaultMeeting, folder: String) async throws -> String? {
-        if let reason = AppleModel.unavailableReason { throw TextModelError.unavailable(reason) }
+        if let reason = assistUnavailableReason() { throw TextModelError.unavailable(reason) }
         let note = meeting.note
         let speakers = Dictionary(note.speakers.map { ($0.slot, $0.name) }, uniquingKeysWith: { a, _ in a })
         let start = note.started.flatMap(parseTimestamp) ?? parseTimestamp(note.created) ?? Date()
         return try await suggestTitle(segments: meeting.segments ?? [], speakers: speakers, notes: bodySections(note.body).notes,
-                                      start: start, folder: folder, format: titleFormat(), model: AppleModel())
+                                      start: start, folder: folder, format: titleFormat(), model: currentModel())
     }
 
     /// After a recording: names it if it still has its default name, quietly. A warm phone or a
     /// missing model leaves the default name.
     func nameAfterRecording(_ id: String, vault: VaultStore, housekeeper: Housekeeper) async {
-        guard autoNameOn(), AppleModel.unavailableReason == nil, heatAction(ProcessInfo.processInfo.thermalState) == .normal,
+        guard autoNameOn(), assistUnavailableReason() == nil,
+              !(currentModel() is AppleModel) || heatAction(ProcessInfo.processInfo.thermalState) == .normal,
               let meeting = await loadMeeting(id, vaultRoot: vault.rootURL), isDefaultTitle(meeting.note.title) else { return }
-        let folder = vault.contents.folders.first { $0.id == meeting.folderID }?.name ?? ""
+        let folder = vault.folders.first { $0.id == vault.folderID(of: meeting) }?.name ?? ""
         guard let name = try? await suggestName(meeting, folder: folder) else { return }
         await housekeeper.change(id, vault: vault) { setTitle(&$0, title: name, onlyIfDefault: true, now: Date(), deviceID: phoneDeviceID()) }
     }
@@ -158,6 +161,9 @@ struct AskTurn: Identifiable, Equatable {
 
 /// The Ask box, collapsed until opened (desktop F-QA-1). `lines` is the transcript so far.
 struct AskPanel: View {
+    // Observed so the reason and the line under Ask follow a change in Settings
+    @AppStorage(cloudAllowedKey) private var cloudOn = false
+    @AppStorage(summaryEngineKey) private var engine = appleEngine
     @Environment(Assistant.self) private var assistant
     let meetingID: String
     let lines: [Segment]
@@ -193,7 +199,7 @@ struct AskPanel: View {
 
     private var panel: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let reason = AppleModel.unavailableReason {
+            if let reason = assistUnavailableReason() {
                 Text(reason).font(.footnote).foregroundStyle(Theme.inkMuted)
             }
             ForEach(assistant.turns[meetingID] ?? []) { turn in turnView(turn) }
@@ -203,7 +209,7 @@ struct AskPanel: View {
             } else {
                 HStack { questionField; askButton }
             }
-            Text("Answers come from the transcript on this iPhone and are AI generated; check them against the lines they cite.")
+            Text(assistSourceLine())
                 .font(.caption).foregroundStyle(Theme.inkMuted)
         }
         .padding(.top, 8)
@@ -224,7 +230,7 @@ struct AskPanel: View {
             Button("Stop") { running.cancel() }
         } else {
             Button("Ask", action: ask)
-                .disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || AppleModel.unavailableReason != nil)
+                .disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || assistUnavailableReason() != nil)
         }
     }
 
@@ -292,7 +298,7 @@ struct AskPanel: View {
         assistant.asking[meeting] = Task {
             defer { assistant.asking[meeting] = nil }
             do {
-                let model = AppleModel()
+                let model = currentModel()
                 var budgets = askBudgets(window: await model.contextTokens)
                 var context = buildAskContext(segments: lines, speakers: speakers, notes: notes, question: q, budgets: budgets)
                 guard !context.text.isEmpty else { throw TextModelError.nothingToSummarize }
