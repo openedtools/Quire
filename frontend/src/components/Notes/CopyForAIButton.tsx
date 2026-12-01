@@ -5,6 +5,7 @@ import { Check, ClipboardCopy } from 'lucide-react';
 import { toast } from 'sonner';
 import { invoke } from '@tauri-apps/api/core';
 import { buildCopyForAI, type CopyForAIInput, type CopyLine } from '@/lib/copyForAI';
+import { readCopyOptions } from '@/lib/copyOptions';
 import { loadMeetingNotes } from '@/lib/userNotes';
 import { fetchSpeakerNames } from '@/lib/speakers';
 import type { Transcript } from '@/types';
@@ -29,7 +30,7 @@ export function CopyForAIButton({ gather }: { gather: () => Promise<CopyForAIInp
         toast.info('There are no notes or transcript to copy yet');
         return;
       }
-      const text = buildCopyForAI(input);
+      const text = buildCopyForAI(input, readCopyOptions());
       await navigator.clipboard.writeText(text);
       setCopied(true);
       const words = text.split(/\s+/).filter(Boolean).length;

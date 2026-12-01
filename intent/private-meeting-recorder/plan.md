@@ -802,6 +802,13 @@ Independent review, fixed with tests:
 * Each continuation re-encodes the meeting's audio once, at a good bitrate.
 * A continuation interrupted by a crash is offered by recovery as its own meeting, not added to the earlier one; nothing is lost.
 
+## Copy options (the owner's request, 2026-12-01)
+
+Asked for after trying 0.5.0: when copying a transcript, choose whether it has timestamps, speaker names and so on, or is just the words. Both apps, one set of choices, kept between uses; the default is what copying always produced.
+* **Desktop:** a small button beside Copy on a meeting's transcript opens three tick boxes (Timestamps, Speaker names, Title and date) with an example line that changes as you choose. With all three off the copy is only the words, one line each. Copy notes + transcript uses the same timestamp and speaker choices for its transcript block (and drops the Speakers line when names are off).
+* **iPhone:** the Copy on the Transcript tab becomes a menu with the same Timestamps and Speaker names choices (no heading on the phone).
+* Summaries, answers and notes copy as before. Copying is the person's own action; nothing is sent anywhere.
+
 ## Deviations from this plan (recorded as the work proceeds)
 
 | WP | Plan said | What was done | Why |
