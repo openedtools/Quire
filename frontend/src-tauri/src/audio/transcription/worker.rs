@@ -161,27 +161,24 @@ pub fn start_transcription_task<R: Runtime>(
                                 );
                             }
 
-                            // Check if model is still loaded before processing
-                            if !engine_clone.is_model_loaded().await {
-                                warn!("⚠️ Worker {}: Model unloaded, but continuing to preserve chunk {}", worker_id, chunk.chunk_id);
-                                // Still count as completed even if we can't process
-                                chunks_completed_clone.fetch_add(1, Ordering::SeqCst);
-                                continue;
-                            }
-
                             let chunk_timestamp = chunk.timestamp;
                             let chunk_duration = chunk.data.len() as f64 / chunk.sample_rate as f64;
 
-                            // Transcribe with provider-agnostic approach
-                            let result = transcribe_chunk_with_provider(
-                                &engine_clone,
-                                chunk,
-                                &app_clone,
-                            )
-                            .await;
+                            // A model unloaded mid-recording no longer drops the piece silently: it
+                            // goes through the same path, so a draft shown for it is kept
+                            let result = if engine_clone.is_model_loaded().await {
+                                transcribe_chunk_with_provider(&engine_clone, chunk, &app_clone).await
+                            } else {
+                                warn!("⚠️ Worker {}: model not loaded for chunk {}", worker_id, chunk.chunk_id);
+                                Err(TranscriptionError::ModelNotLoaded)
+                            };
                             // A line closed: its preview goes, even when the line itself has no
                             // text (a cough, a filtered line, a failure) (PP6)
                             let _ = app_clone.emit("transcript-preview-clear", ());
+                            // Words the person saw in the draft are never lost: a piece that comes
+                            // back empty, or fails, keeps the draft's words (owner report 2026-12-01)
+                            let draft = super::preview::take_shown(chunk_timestamp, chunk_duration);
+                            let result = keep_draft_words(result, draft, worker_id);
                             match result
                             {
                                 Ok((transcript, confidence_opt, is_partial)) => {
@@ -469,6 +466,7 @@ async fn run_preview<R: Runtime>(
     if text.is_empty() || !super::preview::is_current(request.generation) {
         return;
     }
+    super::preview::shown(request.start_secs, &text);
     let update = super::preview::PreviewUpdate { text, audio_start_time: request.start_secs, generation: request.generation };
     if let Err(e) = app.emit("transcript-preview", &update) {
         warn!("Failed to emit a live preview: {}", e);
@@ -477,6 +475,29 @@ async fn run_preview<R: Runtime>(
 
 /// Transcribe audio chunk using the appropriate provider (Whisper, Parakeet, or trait-based)
 /// Returns: (text, confidence Option, is_partial)
+/// The final result for a piece, or the draft shown for it when the final text is empty or the
+/// engine failed: what the person saw stays in the transcript.
+fn keep_draft_words(
+    result: std::result::Result<(String, Option<f32>, bool), TranscriptionError>,
+    draft: Option<String>,
+    worker_id: usize,
+) -> std::result::Result<(String, Option<f32>, bool), TranscriptionError> {
+    let Some(draft) = draft.filter(|d| !d.trim().is_empty()) else { return result };
+    match result {
+        Ok((text, confidence, partial)) if text.trim().is_empty() => {
+            // log-ok: counts only
+            warn!("Worker {}: a finished piece came back empty; keeping its draft ({} characters)", worker_id, draft.chars().count());
+            Ok((draft, confidence, partial))
+        }
+        Err(TranscriptionError::AudioTooShort { .. }) | Err(TranscriptionError::ModelNotLoaded) | Err(TranscriptionError::EngineFailed(_)) => {
+            // log-ok: counts only
+            warn!("Worker {}: a finished piece failed; keeping its draft ({} characters)", worker_id, draft.chars().count());
+            Ok((draft, None, false))
+        }
+        other => other,
+    }
+}
+
 async fn transcribe_chunk_with_provider<R: Runtime>(
     engine: &TranscriptionEngine,
     chunk: AudioChunk,
@@ -692,6 +713,29 @@ fn format_recording_time(seconds: f64) -> String {
         fn keeps_short_acknowledgements() {
             assert!(should_emit_transcript("Yes"));
             assert!(should_emit_transcript("ok"));
+        }
+
+        #[test]
+        fn a_draft_shown_for_an_empty_or_failed_piece_is_kept() {
+            let draft = || Some("we agreed to buy two benches".to_string());
+            assert_eq!(keep_draft_words(Ok((String::new(), None, false)), draft(), 0).unwrap().0, "we agreed to buy two benches");
+            assert_eq!(keep_draft_words(Ok(("  ".into(), None, false)), draft(), 0).unwrap().0, "we agreed to buy two benches");
+            assert_eq!(keep_draft_words(Err(TranscriptionError::EngineFailed("x".into())), draft(), 0).unwrap().0, "we agreed to buy two benches");
+            assert_eq!(keep_draft_words(Err(TranscriptionError::ModelNotLoaded), draft(), 0).unwrap().0, "we agreed to buy two benches");
+            // The final text wins whenever there is one, and nothing is made up without a draft
+            assert_eq!(keep_draft_words(Ok(("We agreed to buy two benches.".into(), None, false)), draft(), 0).unwrap().0, "We agreed to buy two benches.");
+            assert!(keep_draft_words(Ok((String::new(), None, false)), None, 0).unwrap().0.is_empty());
+        }
+
+        #[test]
+        fn a_draft_belongs_to_the_piece_it_started_in() {
+            super::super::preview::reset();
+            super::super::preview::shown(10.0, "first line words");
+            super::super::preview::shown(24.0, "second line words");
+            assert_eq!(super::super::preview::take_shown(23.9, 6.0).as_deref(), Some("second line words"));
+            assert_eq!(super::super::preview::take_shown(23.9, 6.0), None, "used once");
+            assert_eq!(super::super::preview::take_shown(30.0, 5.0), None, "a draft from before the piece is not its own");
+            assert_eq!(super::super::preview::take_shown(9.95, 14.0).as_deref(), Some("first line words"));
         }
 
         #[test]
