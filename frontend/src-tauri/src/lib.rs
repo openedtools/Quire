@@ -46,6 +46,8 @@ pub mod markdown_export;
 pub mod model_manifest;
 pub mod secrets;
 pub mod cloud;
+/// Continue recording onto a finished meeting (2026-12-01)
+pub mod continuation;
 pub mod vault;
 pub mod notes;
 pub mod fs_retry;
@@ -797,6 +799,10 @@ pub fn run() {
             diarization::commands::api_detect_speakers,
             // People directory and speaker labels
             people::commands::api_list_people,
+            continuation::api_continue_prepare,
+            continuation::api_continue_save,
+            continuation::api_meeting_parts,
+            continuation::api_latest_recorded_meeting,
             people::commands::api_people_map,
             people::commands::api_person_links,
             people::commands::api_set_me,

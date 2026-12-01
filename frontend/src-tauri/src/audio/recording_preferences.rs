@@ -269,7 +269,9 @@ pub fn generate_recording_filename(format: &str) -> String {
 /// Whether a recording that is starting saves audio. Transcript only, the old "save audio" switch
 /// set off, or preferences that could not be read all mean no audio (spec F-TO-2).
 pub fn saves_audio(prefs: Option<&RecordingPreferences>) -> bool {
-    prefs.map_or(false, |p| p.auto_save && !p.transcript_only)
+    // A continued transcript-only meeting stays transcript only (Continue recording, 2026-12-01)
+    let forced = crate::continuation::take_next_transcript_only();
+    !forced && prefs.map_or(false, |p| p.auto_save && !p.transcript_only)
 }
 
 /// Load recording preferences from store
