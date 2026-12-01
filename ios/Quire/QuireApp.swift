@@ -19,6 +19,7 @@ struct QuireApp: App {
             UserDefaults.standard.removePersistentDomain(forName: id)
         }
         #endif
+        clearOldSharedCopies()
         let vault = VaultStore()
         let housekeeper = Housekeeper()
         _vault = State(initialValue: vault)

@@ -186,6 +186,21 @@ Status: asked for and approved by the owner on 2026-11-30 after trying TestFligh
 * **Folders before a vault folder is chosen:** made, renamed and filed into on this iPhone, in the app's own folder (the vault format). Home lists them; recording, import and Move to folder offer them. When a vault folder is chosen, each joins the vault matched by name (letter case ignored), or is made there, and its meetings move into it; a meeting whose folder cannot join yet waits on the phone instead of losing its folder.
 * **Share → Quire:** the app opens audio files (m4a, caf, aac, mp3, wav, aiff), copied in, never edited in place. A shared call recording, voice memo or file is transcribed on this iPhone as an import, with speakers, summary and Ask; if the speech model is not downloaded yet, the app says so.
 
+### Review record
+Independent review: fixed with tests:
+* **A recording still running when the vault is chosen keeps its folder.** The hand-over now points every waiting meeting and the last-used folder at the vault's folder, remembers the hand-over for a choice made afterwards, and removes a phone folder only when nothing waits for it.
+* **The hand-over is not repeated.** Two phone folders of the same name become one, and a second run makes no new folders.
+* **No duplicate folder while iCloud is still downloading.** The hand-over waits until it is done, so it cannot make a duplicate of a folder still arriving.
+* **Meetings tab.** It no longer shows "No meetings yet" over the phone's folders when no vault is chosen.
+* **Renaming a phone folder leaves the vault's records alone.**
+* **Move to folder follows a move.**
+* **Share import.** Shared recordings are imported one at a time, never during a recording. Each gets the default name, so it is named and summarized afterwards like a recording. Only Quire's own copy in its inbox is ever removed, and copies left by an interrupted import go after a day.
+
+Left as known limits:
+* An import reads the whole recording into memory, as imports from Files already did, which for a call of several hours may be more than an older iPhone allows.
+* Whether Notes offers Quire for a call recording, rather than only Files and other apps, needs a check on the phone; a share extension would be the fallback.
+* Home lists the phone's folders when no vault is chosen, but not while a chosen vault cannot be reached.
+
 ### Your checklist
 * Without choosing a vault folder: make a folder in Meetings, record into it, move a meeting into it. Then choose the vault folder and check the folder and its meetings appear there.
 * Record a short call with the Phone app's record button (iOS 18.1 or later), open the recording in Notes, Share, Quire, and check the transcript.

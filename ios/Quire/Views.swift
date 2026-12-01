@@ -113,6 +113,9 @@ struct RootView: View {
     @Environment(Assistant.self) private var assistant
     @State private var recording: (Recorder, Bool, String?, Bool)?
     @State private var importNote: String?
+    /// Recordings shared to Quire, waiting to be transcribed in turn
+    @State private var shared: [URL] = []
+    @State private var importingShared = false
     private let transcriber = Transcriber()
 
     /// One tap records (plan PN3): with the choices used last, once the speech model is ready and
@@ -150,13 +153,15 @@ struct RootView: View {
         }
     }
 
-    /// Transcribes a recording from Files or the Share sheet into a new meeting (F-IOS-REC-4).
-    /// A shared file is the app's own copy and is removed once imported.
-    private func importAudio(_ url: URL, transcriptOnly: Bool, folderID: String?, removeAfter: Bool = false) {
+    private func removeSharedCopy(_ url: URL) {
+        if isSharedCopy(url) { try? FileManager.default.removeItem(at: url) }
+    }
+
+    /// Transcribes a recording from Files into a new meeting (F-IOS-REC-4).
+    private func importAudio(_ url: URL, transcriptOnly: Bool, folderID: String?) {
         importNote = "Transcribing the imported recording"
         Task {
             let directory = models.directory
-            defer { if removeAfter { try? FileManager.default.removeItem(at: url) } }
             do {
                 _ = try await Recorder.importRecording(
                     from: url, transcriptOnly: transcriptOnly, transcriber: transcriber, modelDirectory: directory,
@@ -166,6 +171,37 @@ struct RootView: View {
                 importNote = "That recording could not be imported."
             }
             await housekeeper.run(vault: vault)
+        }
+    }
+
+    /// Share → Quire: shared recordings are transcribed one at a time, never during a recording
+    /// (the speech model is busy then). Each gets the default name, so it is named and summarized
+    /// afterwards like a recording, and its copy is removed once imported.
+    private func importNextShared() {
+        guard !importingShared, recording == nil, !shared.isEmpty else { return }
+        let url = shared.removeFirst()
+        importingShared = true
+        importNote = shared.isEmpty ? "Transcribing the shared recording" : "Transcribing the shared recordings (\(shared.count + 1) to go)"
+        Task {
+            defer {
+                removeSharedCopy(url)
+                importingShared = false
+                importNextShared()
+            }
+            let directory = models.directory
+            let started = (try? url.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? Date()
+            do {
+                let id = try await Recorder.importRecording(
+                    from: url, transcriptOnly: UserDefaults.standard.bool(forKey: "transcriptOnly"), transcriber: transcriber,
+                    modelDirectory: directory, retention: currentRetention(), folderID: nil, title: defaultRecordingTitle(started))
+                importNote = nil
+                await housekeeper.run(vault: vault)
+                await assistant.nameAfterRecording(id, vault: vault, housekeeper: housekeeper)
+                if autoSummaryOn() { assistant.summarize(id, vault: vault, housekeeper: housekeeper) }
+            } catch {
+                importNote = "That recording could not be imported. Quire takes audio files such as call recordings and voice memos."
+                await housekeeper.run(vault: vault)
+            }
         }
     }
 
@@ -196,11 +232,14 @@ struct RootView: View {
             guard url.isFileURL else { return }
             guard models.state == .ready else {
                 importNote = "Download the transcription model first (Record, then Transcription), then share the recording again."
-                try? FileManager.default.removeItem(at: url)
+                removeSharedCopy(url)
                 return
             }
-            importAudio(url, transcriptOnly: UserDefaults.standard.bool(forKey: "transcriptOnly"), folderID: nil, removeAfter: true)
+            shared.append(url)
+            importNextShared()
         }
+        // A share that came in during a recording waits for it to end
+        .onChange(of: recording == nil) { _, idle in if idle { importNextShared() } }
         .fullScreenCover(isPresented: Binding(get: { recording != nil }, set: { if !$0 { recording = nil } })) {
             if let (recorder, transcriptOnly, folderID, thoughts) = recording {
                 RecordingView(recorder: recorder, transcriptOnly: transcriptOnly, folderID: folderID, thoughts: thoughts) {
@@ -453,23 +492,26 @@ struct MeetingsView: View {
             TextField("Name", text: $folderName)
             Button("Cancel", role: .cancel) {}
             Button(naming == "" ? "Make folder" : "Rename") {
-                let (id, name, now, device) = (naming ?? "", folderName, Date(), phoneDeviceID())
+                let (id, name, now, device, inVault) = (naming ?? "", folderName, Date(), phoneDeviceID(), vault.rootURL != nil)
                 Task {
                     await housekeeper.folderWork(vault: vault) { writer in
                         if id.isEmpty {
                             _ = try writer.createFolder(named: name, deviceID: device, now: now)
                         } else {
                             let renamed = try writer.renameFolder(id, to: name, deviceID: device, now: now)
-                            // The phone's notes in it now live under the new name
-                            var bases = BaseStore(file: baseStoreURL())
-                            try bases.rebase(dir: renamed.from, to: renamed.to)
+                            // The phone's notes in a vault folder now live under the new name; a
+                            // folder on this iPhone holds no notes, and the vault's records stay as they are
+                            if inVault {
+                                var bases = BaseStore(file: baseStoreURL())
+                                try bases.rebase(dir: renamed.from, to: renamed.to)
+                            }
                         }
                     }
                 }
             }
         }
         .overlay {
-            if vault.contents.meetings.isEmpty && waiting.isEmpty {
+            if vault.rootURL != nil ? vault.contents.meetings.isEmpty && waiting.isEmpty : vault.local.meetings.isEmpty && vault.folders.isEmpty {
                 ContentUnavailableView("No meetings yet", systemImage: "folder", description: Text("Your recordings and the desktop's meetings appear here."))
             } else if !query.isEmpty && matches.isEmpty {
                 ContentUnavailableView.search(text: query)
@@ -861,5 +903,27 @@ struct SettingsView: View {
                 if case let .success(url) = result { vault.open(url) }
             }
         }
+    }
+}
+
+/// Where iOS puts a copy of a file shared to Quire (LSSupportsOpeningDocumentsInPlace is off).
+func sharedInbox() -> URL {
+    FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Inbox", isDirectory: true)
+}
+
+/// Only Quire's own copy of a shared file is ever removed, never a file elsewhere.
+func isSharedCopy(_ url: URL) -> Bool {
+    let inbox = sharedInbox().standardizedFileURL.resolvingSymlinksInPath().path + "/"
+    return url.standardizedFileURL.resolvingSymlinksInPath().path.hasPrefix(inbox)
+}
+
+/// Copies left behind when the app was ended in the middle of an import go after a day.
+func clearOldSharedCopies(now: Date = Date()) {
+    let fm = FileManager.default
+    let inbox = sharedInbox()
+    for name in (try? fm.contentsOfDirectory(atPath: inbox.path)) ?? [] {
+        let url = inbox.appendingPathComponent(name)
+        let made = (try? url.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? now
+        if now.timeIntervalSince(made) > 24 * 3600 { try? fm.removeItem(at: url) }
     }
 }

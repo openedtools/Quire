@@ -134,7 +134,10 @@ final class VaultStore {
     /// The folder a meeting is in: in the vault, where its file is; before a vault is chosen, the
     /// folder it was filed in on this iPhone.
     func folderID(of meeting: VaultMeeting) -> String? {
-        root != nil ? meeting.folderID : PendingFolders().get(meeting.id)
+        guard root == nil else { return meeting.folderID }
+        // Read through `local`, which is set again after every move, so a screen showing this
+        // follows the change
+        return local.meetings.contains { $0.id == meeting.id } ? PendingFolders().get(meeting.id) : nil
     }
 
     func meetings(in folderID: String?) -> [VaultMeeting] {

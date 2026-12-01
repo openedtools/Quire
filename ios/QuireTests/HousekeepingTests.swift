@@ -262,3 +262,47 @@ private func speech(at start: Double) -> AudioPiece {
     #expect((audio["LSItemContentTypes"] as? [String])?.contains("com.apple.m4a-audio") == true, "call recordings and voice memos are m4a")
     #expect(Bundle.main.infoDictionary?["LSSupportsOpeningDocumentsInPlace"] as? Bool == false, "a shared file is copied in, never edited where it is")
 }
+
+@Test func aRecordingStillRunningKeepsItsFolderThroughTheHandOver() throws {
+    let local = try tempVault("local")
+    let choir = try VaultWriter(root: local).createFolder(named: "Choir", deviceID: device, now: Date())
+    let running = try finished(.keep, in: local, title: "Still recording")
+    let store = isolated()
+    store.folders.set(running.id, choir.id)
+    InProgress.add(running.id)
+    let vault = try tempVault("vault")
+    _ = run(local, vault, store)
+    let joined = try #require(try VaultReader(root: vault).read().folders.first { $0.name == "Choir" })
+    #expect(store.folders.get(running.id) == joined.id, "pointed at the vault's folder")
+    // A later choice of the old phone folder still means the vault's
+    store.folders.set(running.id, choir.id)
+    #expect(store.folders.get(running.id) == joined.id)
+    InProgress.remove(running.id)
+    let result = run(local, vault, store)
+    #expect(result.moved == 1 && result.problem == nil)
+    #expect(try VaultReader(root: vault).read().meetings.first { $0.id == running.id }?.folderID == joined.id)
+}
+
+@Test func aSecondHandOverMakesNoNewFolders() throws {
+    let local = try tempVault("local")
+    let writer = VaultWriter(root: local)
+    let a = try writer.createFolder(named: "Choir", deviceID: device, now: Date())
+    let b = try writer.createFolder(named: "choir", deviceID: device, now: Date())
+    let m1 = try finished(.keep, in: local, title: "One")
+    let m2 = try finished(.keep, in: local, title: "Two")
+    let store = isolated()
+    store.folders.set(m1.id, a.id)
+    store.folders.set(m2.id, b.id)
+    let vault = try tempVault("vault")
+    _ = run(local, vault, store)
+    _ = run(local, vault, store)
+    let contents = try VaultReader(root: vault).read()
+    #expect(contents.folders.count == 1, "same-name phone folders become one, and a second run adds none")
+    #expect(Set(contents.meetings.map(\.folderID)) == [contents.folders[0].id])
+}
+
+@Test func onlyQuiresOwnSharedCopiesAreRemoved() {
+    #expect(isSharedCopy(sharedInbox().appendingPathComponent("Call with Sam.m4a")))
+    #expect(!isSharedCopy(FileManager.default.temporaryDirectory.appendingPathComponent("Call.m4a")))
+    #expect(!isSharedCopy(sharedInbox().appendingPathComponent("../Call.m4a")), "no way out of the inbox")
+}

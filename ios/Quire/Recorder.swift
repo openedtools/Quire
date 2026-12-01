@@ -421,13 +421,13 @@ final class Recorder {
 
     /// Transcribes a recording from Files or Voice Memos into a new meeting (F-IOS-REC-4). Runs
     /// away from the main thread, so a long file does not freeze the screen.
-    nonisolated static func importRecording(from url: URL, transcriptOnly: Bool, transcriber: Transcriber, modelDirectory: URL, retention: Retention = .keep, folderID: String? = nil) async throws -> String {
+    nonisolated static func importRecording(from url: URL, transcriptOnly: Bool, transcriber: Transcriber, modelDirectory: URL, retention: Retention = .keep, folderID: String? = nil, title: String? = nil) async throws -> String {
         let accessing = url.startAccessingSecurityScopedResource()
         defer { if accessing { url.stopAccessingSecurityScopedResource() } }
         try await transcriber.load(from: modelDirectory)
         let samples = try readSamples(from: url)
         let created = (try? url.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? Date()
-        var session = RecordingSession(folder: localVaultFolder(), title: url.deletingPathExtension().lastPathComponent, started: created, deviceID: phoneDeviceID(), transcriptOnly: transcriptOnly, imported: true, retention: retention)
+        var session = RecordingSession(folder: localVaultFolder(), title: title ?? url.deletingPathExtension().lastPathComponent, started: created, deviceID: phoneDeviceID(), transcriptOnly: transcriptOnly, imported: true, retention: retention)
         InProgress.add(session.id)
         defer { InProgress.remove(session.id) }
         PendingFolders().set(session.id, folderID)
