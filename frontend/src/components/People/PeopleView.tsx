@@ -4,13 +4,15 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
-import { AudioLines, Check, Merge, Pencil, Search, Trash2, User, Users, X } from 'lucide-react';
+import { AudioLines, Check, Merge, Network, Pencil, Search, Trash2, User, UserCheck, Users, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import type { Person, PersonDetail, PersonLine, PersonSummary } from '@/types';
+import { PersonLinksSections } from './PersonLinksSections';
+import { PeopleMapView } from './PeopleMapView';
 
 const LINE_LIMIT = 100;
 
@@ -61,7 +63,10 @@ function Highlight({ text, query }: { text: string; query: string }) {
 /** Everyone you have named, with a detail panel for the selected person. */
 export function PeopleView() {
   const router = useRouter();
-  const selectedId = useSearchParams().get('id');
+  const params = useSearchParams();
+  const selectedId = params.get('id');
+  const showMap = !selectedId && params.get('view') === 'map';
+  const { setCurrentMeeting } = useSidebar();
   const [people, setPeople] = useState<PersonSummary[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
   const [filter, setFilter] = useState('');
@@ -82,16 +87,33 @@ export function PeopleView() {
   }, [loadPeople]);
 
   const select = (id: string | null) => router.replace(id ? `/people?id=${encodeURIComponent(id)}` : '/people');
+  const openMeeting = (meetingId: string, title: string) => {
+    setCurrentMeeting({ id: meetingId, title });
+    router.push(`/meeting-details?id=${meetingId}`);
+  };
 
   return (
     <div className="flex h-screen min-w-0 bg-surface">
       {/* People list */}
       <div className="w-80 flex-shrink-0 border-r border-line bg-paper flex flex-col">
         <div className="p-4 border-b border-line">
-          <h1 className="text-xl font-semibold text-ink flex items-center">
-            <Users className="w-5 h-5 mr-2 text-ink-muted" />
-            People
-          </h1>
+          <div className="flex items-center justify-between gap-2">
+            <h1 className="text-xl font-semibold text-ink flex items-center">
+              <Users className="w-5 h-5 mr-2 text-ink-muted" />
+              People
+            </h1>
+            <button
+              onClick={() => router.replace('/people?view=map')}
+              aria-pressed={showMap}
+              className={cn(
+                'px-2.5 py-1.5 rounded-md text-sm inline-flex items-center gap-1.5 border border-line-strong',
+                showMap ? 'bg-accent-tint text-accent-strong' : 'text-ink-muted hover:text-accent-strong hover:bg-accent-tint',
+              )}
+            >
+              <Network className="w-4 h-4" aria-hidden="true" />
+              Map
+            </button>
+          </div>
           <div className="relative mt-3">
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-ink-muted" />
             <input
@@ -132,7 +154,9 @@ export function PeopleView() {
 
       {/* Detail */}
       <div className="flex-1 min-w-0 overflow-y-auto">
-        {selectedId ? (
+        {showMap ? (
+          <PeopleMapView onOpenPerson={(id) => select(id)} onOpenMeeting={openMeeting} />
+        ) : selectedId ? (
           <PersonPanel
             key={selectedId}
             personId={selectedId}
@@ -220,6 +244,17 @@ function PersonPanel({
       cancelled = true;
     };
   }, [personId, debouncedLineQuery]);
+
+  const toggleMe = async () => {
+    if (!detail) return;
+    const me = !detail.person.is_me;
+    try {
+      await invoke('api_set_me', { personId: me ? personId : null });
+      setDetail({ ...detail, person: { ...detail.person, is_me: me } });
+    } catch (error) {
+      toast.error('Could not save', { description: String(error) });
+    }
+  };
 
   const openMeeting = (meetingId: string, title: string) => {
     setCurrentMeeting({ id: meetingId, title });
@@ -329,6 +364,18 @@ function PersonPanel({
           </p>
         </div>
         <div className="flex items-center gap-1 flex-shrink-0">
+          <button
+            onClick={() => void toggleMe()}
+            aria-pressed={!!person.is_me}
+            className={cn(
+              'px-2 py-1.5 rounded-md text-xs font-medium inline-flex items-center gap-1 hover:bg-accent-tint',
+              person.is_me ? 'text-accent-strong bg-accent-tint' : 'text-ink-muted hover:text-accent-strong',
+            )}
+            title={person.is_me ? 'This is you. The people map can hide you.' : 'Mark this person as yourself, so the people map can hide you'}
+          >
+            <UserCheck className="w-4 h-4" aria-hidden="true" />
+            This is me
+          </button>
           <button
             onClick={() => {
               setNameDraft(person.name);
@@ -460,6 +507,9 @@ function PersonPanel({
           </ul>
         )}
       </section>
+
+      {/* Who they meet with, what they committed to, where they were mentioned (Phase G) */}
+      <PersonLinksSections personId={personId} name={person.name} onOpenPerson={onSelect} onOpenMeeting={openMeeting} />
 
       {/* What they said */}
       <section className="bg-paper border border-line rounded-lg p-4">

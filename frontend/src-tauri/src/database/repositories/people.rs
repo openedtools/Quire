@@ -186,6 +186,7 @@ impl PeopleRepository {
             created_at: now.clone(),
             updated_at: now,
             notes: None,
+            is_me: false,
         };
         let inserted = sqlx::query(
             "INSERT INTO people (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)",
@@ -436,6 +437,11 @@ impl PeopleRepository {
             .bind(from_id)
             .execute(&mut *tx)
             .await?;
+        // "This is me" moves with the merge (Phase G); the duplicate is gone, so the one allowed
+        // mark is free for the survivor
+        if from.is_me {
+            sqlx::query("UPDATE people SET is_me = 1 WHERE id = ?").bind(into_id).execute(&mut *tx).await?;
+        }
 
         let merged = Self::find_person_by_id(&mut tx, into_id).await?;
         tx.commit().await?;
@@ -974,6 +980,16 @@ mod tests {
         assert_eq!(normalize_name("  Prof   Ana  Lopez ").unwrap(), "Prof Ana Lopez");
         assert!(normalize_name("   ").is_err());
         assert!(normalize_name(&"x".repeat(MAX_NAME_LEN + 1)).is_err());
+    }
+
+    #[tokio::test]
+    async fn merging_away_yourself_keeps_this_is_me() {
+        let pool = test_pool().await;
+        let dup = PeopleRepository::get_or_create_person(&pool, "Prof Smith").await.unwrap();
+        let keep = PeopleRepository::get_or_create_person(&pool, "Professor Smith").await.unwrap();
+        crate::people::network::set_me(&pool, Some(&dup.id)).await.unwrap();
+        let merged = PeopleRepository::merge_people(&pool, &dup.id, &keep.id).await.unwrap();
+        assert!(merged.is_me);
     }
 
     #[tokio::test]

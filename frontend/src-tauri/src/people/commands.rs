@@ -262,3 +262,86 @@ pub async fn api_delete_meeting_speaker(
     crate::markdown_export::schedule(pool, &meeting_id, crate::markdown_export::CHANGE_DELAY);
     Ok(speakers)
 }
+
+// ---------------------------------------------------------------- the people map (Phase G)
+
+/// Who met whom and who mentioned whom, for the filter (PG1, PG3). Computed on this computer.
+#[tauri::command]
+pub async fn api_people_map(
+    state: tauri::State<'_, AppState>,
+    filter: Option<super::network::MapFilter>,
+) -> Result<super::network::PeopleMap, String> {
+    super::network::people_map(state.db_manager.pool(), &filter.unwrap_or_default())
+        .await
+        .map_err(|e| ui_error("api_people_map", e))
+}
+
+/// A person's "Meets most with", "Committed to" and "Mentioned in" (PG2).
+#[tauri::command]
+pub async fn api_person_links(
+    state: tauri::State<'_, AppState>,
+    person_id: String,
+) -> Result<super::network::PersonLinks, String> {
+    super::network::person_links(state.db_manager.pool(), &person_id)
+        .await
+        .map_err(|e| ui_error("api_person_links", e))
+}
+
+/// Marks a person as yourself, or no one (`person_id` empty), for "Hide me" on the map.
+#[tauri::command]
+pub async fn api_set_me(
+    state: tauri::State<'_, AppState>,
+    person_id: Option<String>,
+) -> Result<(), String> {
+    super::network::set_me(state.db_manager.pool(), person_id.as_deref().filter(|s| !s.is_empty()))
+        .await
+        .map_err(|e| ui_error("api_set_me", e))
+}
+
+// ---------------------------------------------------------------- topics (Phase G, G5)
+
+/// Asks the summary model chosen in Settings for one meeting's topics, only when the person
+/// presses "Find topics" (PG4). A cloud model gets the transcript, as for a summary, and only
+/// with the cloud switch on.
+#[tauri::command]
+pub async fn api_find_topics<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    state: tauri::State<'_, AppState>,
+    meeting_id: String,
+) -> Result<Vec<String>, String> {
+    let app = app.clone();
+    let generate = |instructions: &'static str, prompt: String| async move {
+        crate::summary::auto_name::complete_with_chosen_model(&app, instructions, &prompt, None).await
+    };
+    super::topics::find_topics(state.db_manager.pool(), &meeting_id, generate).await.map_err(|e| {
+        // log-ok: the error's kind only, never the transcript or a reply
+        log_error!("api_find_topics: {}", crate::summary::auto_name::error_kind(&e));
+        e
+    })
+}
+
+#[tauri::command]
+pub async fn api_topics_overview(
+    state: tauri::State<'_, AppState>,
+    filter: Option<super::network::MapFilter>,
+) -> Result<super::topics::TopicsOverview, String> {
+    super::topics::topics_overview(state.db_manager.pool(), &filter.unwrap_or_default())
+        .await
+        .map_err(|e| ui_error("api_topics_overview", e))
+}
+
+#[tauri::command]
+pub async fn api_rename_topic(state: tauri::State<'_, AppState>, from: String, to: String) -> Result<(), String> {
+    super::topics::rename_topic(state.db_manager.pool(), &from, &to).await.map_err(|e| ui_error("api_rename_topic", e))
+}
+
+#[tauri::command]
+pub async fn api_remove_topic(state: tauri::State<'_, AppState>, topic: String) -> Result<(), String> {
+    super::topics::remove_topic(state.db_manager.pool(), &topic).await.map_err(|e| ui_error("api_remove_topic", e))
+}
+
+/// "Talks about" on the person page: topics of the meetings they were in.
+#[tauri::command]
+pub async fn api_person_topics(state: tauri::State<'_, AppState>, person_id: String) -> Result<Vec<(String, usize)>, String> {
+    super::topics::person_topics(state.db_manager.pool(), &person_id).await.map_err(|e| ui_error("api_person_topics", e))
+}

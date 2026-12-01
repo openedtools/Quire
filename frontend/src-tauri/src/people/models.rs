@@ -10,6 +10,10 @@ pub struct Person {
     pub updated_at: String,
     /// Free-text notes about the person (role, organization, contact, ...)
     pub notes: Option<String>,
+    /// This person is yourself (Phase G: the map can hide you)
+    #[sqlx(default)]
+    #[serde(default)]
+    pub is_me: bool,
 }
 
 /// A person plus how often they appear, for the directory list and the speaker dropdown.
