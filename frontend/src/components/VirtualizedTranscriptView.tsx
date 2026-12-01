@@ -4,7 +4,7 @@ import { LineText } from './MeetingDetails/TranscriptEditing';
 import { LiveWaveform } from './LiveWaveform';
 import { NewMeetingButton } from '@/components/NewMeetingButton';
 import { BRAND } from '@/lib/brand.generated';
-import { useCallback, useRef, useReducer, startTransition, useEffect, useState, memo } from "react";
+import { Fragment, useCallback, useMemo, useRef, useReducer, startTransition, useEffect, useState, memo } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useAutoScroll } from "@/hooks/useAutoScroll";
 import { useTranscriptStreaming } from "@/hooks/useTranscriptStreaming";
@@ -18,6 +18,7 @@ import { onJumpToTime } from "@/lib/meetingEvents";
 import { segmentAtTime } from "@/lib/ask";
 import type { LivePreview } from '@/lib/livePreview';
 import { continuedLabel, partAt, type MeetingPart } from '@/lib/continueRecording';
+import { groupLines } from '@/lib/paragraphs';
 
 /** "Continued at 14:05" above the first line of a continued part (2026-12-01). */
 function ContinuedDivider({ part }: { part: MeetingPart | null }) {
@@ -89,63 +90,77 @@ function cleanStopWords(text: string): string {
     return cleanedText.replace(/\s+/g, ' ').trim();
 }
 
-// Memoized transcript segment component
-const TranscriptSegment = memo(function TranscriptSegment({
-    id,
-    timestamp,
-    text,
-    confidence,
+interface ParagraphLineData {
+    id: string;
+    timestamp: number;
+    /** The words as shown (the typewriter's partial text while a line is streaming) */
+    text: string;
+    confidence?: number;
+}
+
+// Memoized transcript row: one paragraph, the lines of one speaker with short pauses between
+// them (2026-12-01), under the first line's time. Each line is still its own line underneath:
+// its own text to edit, its own time, its own jump target.
+const TranscriptParagraph = memo(function TranscriptParagraph({
+    lines,
     isStreaming,
     showConfidence,
     speaker,
     showSpeakerName,
-    isJumpTarget = false,
+    jumpLineId,
 }: {
-    id: string;
-    timestamp: number;
-    text: string;
-    confidence?: number;
+    lines: ParagraphLineData[];
     isStreaming: boolean;
     showConfidence: boolean;
     speaker?: string;
     showSpeakerName: boolean;
-    isJumpTarget?: boolean;
+    jumpLineId?: string;
 }) {
-    const displayText = cleanStopWords(text) || (text.trim() === '' ? '[Silence]' : text);
+    const first = lines[0];
+    const several = lines.length > 1;
+    const displayOf = (l: ParagraphLineData) => cleanStopWords(l.text) || (l.text.trim() === '' ? '[Silence]' : l.text);
 
     return (
-        <div
-            id={`segment-${id}`}
-            className={`group mb-3 rounded-md transition-colors ${isJumpTarget ? 'bg-accent-tint' : ''}`}
-        >
+        <div id={`segment-${first.id}`} className="group mb-3 rounded-md">
             <div className="flex items-start gap-2">
                 <Tooltip>
                     <TooltipTrigger>
                         <span className="text-xs text-ink-muted mt-1 flex-shrink-0 min-w-[50px]">
-                            {formatRecordingTime(timestamp)}
+                            {formatRecordingTime(first.timestamp)}
                         </span>
                     </TooltipTrigger>
                     <TooltipContent>
-                        {confidence !== undefined && showConfidence && (
-                            <ConfidenceIndicator confidence={confidence} showIndicator={showConfidence} />
+                        {first.confidence !== undefined && showConfidence && (
+                            <ConfidenceIndicator confidence={first.confidence} showIndicator={showConfidence} />
                         )}
                     </TooltipContent>
                 </Tooltip>
                 <div className="flex-1">
                     {speaker && showSpeakerName && (
-                        <SpeakerChip transcriptId={id} speakerKey={speaker} showName />
+                        <SpeakerChip transcriptId={first.id} alsoIds={lines.slice(1).map((l) => l.id)} speakerKey={speaker} showName />
                     )}
                     {isStreaming ? (
                         <div className="bg-surface border border-line rounded-lg px-3 py-2">
-                            <p className="text-base text-ink leading-relaxed">{displayText}</p>
+                            <p className="text-base text-ink leading-relaxed">{displayOf(first)}</p>
                         </div>
                     ) : (
-                        <LineText lineId={id} text={text} shown={displayText} time={formatRecordingTime(timestamp)} />
+                        <div className="text-base text-ink leading-relaxed" data-testid="transcript-paragraph">
+                            {lines.map((l, i) =>
+                                several && l.text.trim() === '' ? null : (
+                                    <Fragment key={l.id}>
+                                        {i > 0 && ' '}
+                                        <span id={`line-${l.id}`} className={`rounded-sm transition-colors ${jumpLineId === l.id ? 'bg-accent-tint' : ''}`}>
+                                            <LineText inline lineId={l.id} text={l.text} shown={displayOf(l)} time={formatRecordingTime(l.timestamp)} />
+                                        </span>
+                                    </Fragment>
+                                ),
+                            )}
+                        </div>
                     )}
                 </div>
                 {/* Hover-only control for lines that don't carry a visible speaker name */}
                 {!(speaker && showSpeakerName) && (
-                    <SpeakerChip transcriptId={id} speakerKey={speaker} showName={false} />
+                    <SpeakerChip transcriptId={first.id} alsoIds={lines.slice(1).map((l) => l.id)} speakerKey={speaker} showName={false} />
                 )}
             </div>
         </div>
@@ -177,9 +192,29 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
     // Force re-render without flushSync (avoids React warning)
     const [, rerender] = useReducer((x: number) => x + 1, 0);
 
+    // Streaming text effect hook (typewriter animation for new transcripts)
+    const { streamingSegmentId, getDisplayText } = useTranscriptStreaming(
+        segments,
+        isRecording,
+        enableStreaming
+    );
+
+    // Lines of one speaker with short pauses between them read as one paragraph (2026-12-01); a
+    // line still being typed live stands alone, and a paragraph never crosses a continued part
+    const breaks = useMemo(() => (parts ?? []).map((p) => p.offset_s), [parts]);
+    const rows = useMemo(
+        () =>
+            groupLines(
+                segments.map((seg) => ({ id: seg.id, start: seg.timestamp, end: seg.endTime, speaker: seg.speaker, text: seg.text, seg })),
+                { breaks, isolate: (l) => l.id === streamingSegmentId },
+            ),
+        [segments, breaks, streamingSegmentId],
+    );
+    const rowIds = useMemo(() => rows.map((r) => ({ id: r.lines[0].id })), [rows]);
+
     // Setup virtualizer for efficient rendering of large lists
     const virtualizer = useVirtualizer({
-        count: segments.length,
+        count: rows.length,
         getScrollElement: () => scrollRef.current,
         estimateSize: () => 60, // Estimated height per segment
         overscan: 10, // Render extra items above/below viewport
@@ -208,23 +243,18 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
     }, [segments]);
 
     // Custom hook for auto-scrolling (supports both virtualized and non-virtualized)
+    // The paragraph holding the line a citation points at
+    const jumpRowId = jumpTarget ? rows.find((r) => r.lines.some((l) => l.id === jumpTarget))?.lines[0].id : undefined;
     useAutoScroll({
         scrollRef,
-        segments,
+        segments: rowIds,
         isRecording,
         isPaused,
         virtualizer,
         virtualizationThreshold: VIRTUALIZATION_THRESHOLD,
         disableAutoScroll,
-        activeSegmentId: jumpTarget,
+        activeSegmentId: jumpRowId,
     });
-
-    // Streaming text effect hook (typewriter animation for new transcripts)
-    const { streamingSegmentId, getDisplayText } = useTranscriptStreaming(
-        segments,
-        isRecording,
-        enableStreaming
-    );
 
     // Infinite scroll: IntersectionObserver to trigger loading more
     useEffect(() => {
@@ -344,12 +374,12 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
                         }}
                     >
                         {virtualizer.getVirtualItems().map((virtualRow) => {
-                            const segment = segments[virtualRow.index];
-                            const isStreaming = streamingSegmentId === segment.id;
+                            const row = rows[virtualRow.index];
+                            const previousRow = virtualRow.index > 0 ? rows[virtualRow.index - 1] : null;
 
                             return (
                                 <div
-                                    key={segment.id}
+                                    key={row.lines[0].id}
                                     data-index={virtualRow.index}
                                     ref={virtualizer.measureElement}
                                     style={{
@@ -360,17 +390,14 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
                                         transform: `translateY(${virtualRow.start}px)`,
                                     }}
                                 >
-                                    <ContinuedDivider part={partAt(parts ?? [], segment.timestamp, virtualRow.index > 0 ? segments[virtualRow.index - 1]?.timestamp : null)} />
-                                    <TranscriptSegment
-                                        id={segment.id}
-                                        timestamp={segment.timestamp}
-                                        text={getDisplayText(segment)}
-                                        confidence={segment.confidence}
-                                        isStreaming={isStreaming}
+                                    <ContinuedDivider part={partAt(parts ?? [], row.start, previousRow ? previousRow.lines[previousRow.lines.length - 1].start : null)} />
+                                    <TranscriptParagraph
+                                        lines={row.lines.map((l) => ({ id: l.id, timestamp: l.start, text: getDisplayText(l.seg), confidence: l.seg.confidence }))}
+                                        isStreaming={streamingSegmentId === row.lines[0].id}
                                         showConfidence={showConfidence}
-                                        speaker={segment.speaker}
-                                        showSpeakerName={segment.speaker !== segments[virtualRow.index - 1]?.speaker}
-                                        isJumpTarget={jumpTarget === segment.id}
+                                        speaker={row.speaker ?? undefined}
+                                        showSpeakerName={row.speaker !== rows[virtualRow.index - 1]?.speaker}
+                                        jumpLineId={jumpTarget}
                                     />
                                 </div>
                             );
@@ -412,27 +439,24 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
                 // Simple rendering for small lists (better animations)
                 <>
                     <div className="space-y-1">
-                        {segments.map((segment, index) => {
-                            const isStreaming = streamingSegmentId === segment.id;
+                        {rows.map((row, index) => {
+                            const previousRow = index > 0 ? rows[index - 1] : null;
 
                             return (
                                 <motion.div
-                                    key={segment.id}
+                                    key={row.lines[0].id}
                                     initial={{ opacity: 0, y: 5 }}
                                     animate={{ opacity: 1, y: 0 }}
                                     transition={{ duration: 0.15 }}
                                 >
-                                    <ContinuedDivider part={partAt(parts ?? [], segment.timestamp, index > 0 ? segments[index - 1]?.timestamp : null)} />
-                                    <TranscriptSegment
-                                        id={segment.id}
-                                        timestamp={segment.timestamp}
-                                        text={getDisplayText(segment)}
-                                        confidence={segment.confidence}
-                                        isStreaming={isStreaming}
+                                    <ContinuedDivider part={partAt(parts ?? [], row.start, previousRow ? previousRow.lines[previousRow.lines.length - 1].start : null)} />
+                                    <TranscriptParagraph
+                                        lines={row.lines.map((l) => ({ id: l.id, timestamp: l.start, text: getDisplayText(l.seg), confidence: l.seg.confidence }))}
+                                        isStreaming={streamingSegmentId === row.lines[0].id}
                                         showConfidence={showConfidence}
-                                        speaker={segment.speaker}
-                                        showSpeakerName={segment.speaker !== segments[index - 1]?.speaker}
-                                        isJumpTarget={jumpTarget === segment.id}
+                                        speaker={row.speaker ?? undefined}
+                                        showSpeakerName={row.speaker !== rows[index - 1]?.speaker}
+                                        jumpLineId={jumpTarget}
                                     />
                                 </motion.div>
                             );

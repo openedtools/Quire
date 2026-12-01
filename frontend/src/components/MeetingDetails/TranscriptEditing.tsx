@@ -62,11 +62,11 @@ export function TranscriptEditProvider({ meetingId, onChanged, children }: { mee
 export const useTranscriptEditing = () => useContext(EditContext);
 
 /** A line's text, with Edit and, once changed, Undo (plan PL5). Plain text where nothing can be edited. */
-export function LineText({ lineId, text, shown, time }: { lineId: string; text: string; shown: string; time: string }) {
+export function LineText({ lineId, text, shown, time, inline = false }: { lineId: string; text: string; shown: string; time: string; inline?: boolean }) {
   const editing = useTranscriptEditing();
   const [draft, setDraft] = useState<string | null>(null);
 
-  if (!editing) return <p className="text-base text-ink leading-relaxed">{shown}</p>;
+  if (!editing) return inline ? <>{shown}</> : <p className="text-base text-ink leading-relaxed">{shown}</p>;
   const original = editing.edited[lineId];
 
   if (draft !== null) {
@@ -96,6 +96,37 @@ export function LineText({ lineId, text, shown, time }: { lineId: string; text: 
           <button type="button" onClick={() => setDraft(null)} className="min-h-8 rounded-control border border-line-strong bg-surface px-3 text-ink hover:bg-surface-hover">Cancel</button>
         </div>
       </div>
+    );
+  }
+
+  // Inside a paragraph (2026-12-01) the line flows with the lines around it; its Edit shows when
+  // the pointer is over this line, and the mark that it was edited sits right after it
+  if (inline) {
+    return (
+      <span className="group/line">
+        {shown}
+        {/* Takes no room in the text: a zero-width anchor with the button floating above the
+            line's end, shown when the pointer is over the line or the button has focus */}
+        <span className="relative inline-block h-0 w-0 align-baseline">
+          <button
+            type="button"
+            onClick={() => setDraft(text)}
+            aria-label={`Edit the line at ${time}`}
+            className="absolute -top-5 left-0.5 inline-flex h-6 w-6 items-center justify-center rounded-control bg-paper text-ink-muted opacity-0 shadow-sm outline-none hover:bg-surface-hover group-hover/line:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Pencil className="h-3 w-3" aria-hidden="true" />
+          </button>
+        </span>
+        {original !== undefined && (
+          <span className="ml-1 inline-flex items-center gap-1 align-middle text-xs text-ink-muted">
+            <span title={`Before: ${original}`}>Edited<span className="sr-only">. Before: {original}</span></span>
+            <button type="button" onClick={() => editing.undo(lineId)} className="inline-flex min-h-6 items-center gap-1 text-ink hover:underline" aria-label={`Undo the change to the line at ${time}`}>
+              <Undo2 className="h-3 w-3" aria-hidden="true" />
+              Undo
+            </button>
+          </span>
+        )}
+      </span>
     );
   }
 

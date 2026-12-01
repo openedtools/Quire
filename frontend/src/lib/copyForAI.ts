@@ -5,7 +5,7 @@
  * Copying is the person's own action; nothing here sends anything anywhere.
  */
 import { speakerPrefix } from '@/lib/speakers';
-import { DEFAULT_COPY_OPTIONS, type CopyOptions } from '@/lib/copyOptions';
+import { DEFAULT_COPY_OPTIONS, copyEntries, type CopyOptions } from '@/lib/copyOptions';
 
 export const COPY_FOR_AI_PROMPT = `Please write a clear summary of the meeting below. It has two parts: <my_notes>, the notes I took during the meeting, and <transcript>, an automatic transcript that may have mistakes and wrong speaker names.
 
@@ -26,6 +26,7 @@ Format:
 export interface CopyLine {
   /** Seconds from the start of the recording */
   start?: number | null;
+  end?: number | null;
   speaker?: string | null;
   text: string;
 }
@@ -36,6 +37,8 @@ export interface CopyForAIInput {
   notes: string | null | undefined;
   lines: CopyLine[];
   speakerNames: Record<string, string>;
+  /** Where continued parts start (seconds) */
+  breaks?: number[];
 }
 
 /** [mm:ss], or [h:mm:ss] past the first hour */
@@ -53,15 +56,14 @@ function fence(text: string): string {
   return text.replace(/<\/(my_notes|transcript)>/gi, '</ $1>');
 }
 
-export function buildCopyForAI({ title, date, notes, lines, speakerNames }: CopyForAIInput, options: CopyOptions = DEFAULT_COPY_OPTIONS): string {
+export function buildCopyForAI({ title, date, notes, lines, speakerNames, breaks }: CopyForAIInput, options: CopyOptions = DEFAULT_COPY_OPTIONS): string {
   const speakers: string[] = [];
   for (const line of lines) {
     if (!options.speakers || !line.speaker) continue;
     const name = speakerPrefix(line.speaker, speakerNames).replace(/: $/, '');
     if (!speakers.includes(name)) speakers.push(name);
   }
-  const transcript = lines
-    .filter((line) => line.text.trim())
+  const transcript = copyEntries(lines, options, breaks)
     .map((line) => {
       const time = !options.timestamps || line.start == null ? '' : `${formatClock(line.start)} `;
       const who = options.speakers ? speakerPrefix(line.speaker, speakerNames) : '';

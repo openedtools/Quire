@@ -72,6 +72,16 @@
   const empty = new Set();
   const notes = new Map();
   const isEmpty = (id) => empty.has(id);
+  // One person's talk cut into short lines at every pause, then a pause, then the other person
+  // (paragraphs, 2026-12-01). Reached with the id "meeting-split"; not in the meeting list.
+  const splitLines = [
+    ['S1', 0.5, 3.0, 'We agreed'], ['S1', 3.4, 6.0, 'to buy two benches'], ['S1', 6.5, 9.0, 'for the pond before winter.'],
+    ['S1', 14.0, 17.0, 'Sam will order them on Friday.'],
+    ['S2', 17.5, 20.0, 'And the water tap?'],
+  ].map(([speaker, start, end, text], i) => ({ id: `p${i}`, text, timestamp: '10:00:0' + i, audio_start_time: start, audio_end_time: end, duration: end - start, speaker, sequence_id: i }));
+  const transcriptsFor = (id) => (id === 'meeting-split' ? splitLines : transcripts);
+  const splitMeeting = { id: 'meeting-split', title: 'Garden club walk', folder_id: null, created_at: now, updated_at: now };
+  const meetingFor = (id) => meetings.find((m) => m.id === id) ?? (id === 'meeting-split' ? splitMeeting : meetings[0]);
 
   // Markdown export (Phase M). Off until a folder is picked and confirmed
   const exportState = { enabled: false, folder: null, cloud_provider: null, last_export_at: null, exported: 0, changed: [] };
@@ -114,11 +124,11 @@
     api_latest_recorded_meeting: () => ({ id: 'meeting-1', title: 'Weekly planning', kind: null, transcript_only: false }),
     api_continue_prepare: ({ meetingId }) => ({ id: meetingId, title: meetings.find((m) => m.id === meetingId)?.title ?? 'Weekly planning', kind: null, transcript_only: false }),
     api_list_folders: () => folders,
-    api_get_meeting: ({ meetingId }) => ({ ...meetings.find((m) => m.id === meetingId) ?? meetings[0], transcripts: isEmpty(meetingId) ? [] : transcripts }),
-    api_get_meeting_metadata: ({ meetingId }) => ({ ...meetings.find((m) => m.id === meetingId) ?? meetings[0], folder_path: isEmpty(meetingId) ? null : 'C:/Recordings/Weekly planning' }),
+    api_get_meeting: ({ meetingId }) => ({ ...meetingFor(meetingId), transcripts: isEmpty(meetingId) ? [] : transcriptsFor(meetingId) }),
+    api_get_meeting_metadata: ({ meetingId }) => ({ ...meetingFor(meetingId), folder_path: isEmpty(meetingId) ? null : 'C:/Recordings/Weekly planning' }),
     api_get_meeting_transcripts: ({ meetingId }) => (isEmpty(meetingId)
       ? { transcripts: [], total_count: 0, has_more: false }
-      : { transcripts, total_count: transcripts.length, has_more: false }),
+      : { transcripts: transcriptsFor(meetingId), total_count: transcriptsFor(meetingId).length, has_more: false }),
     api_get_summary: ({ meetingId }) => (isEmpty(meetingId)
       ? { meeting_id: meetingId, status: 'idle', start: null, end: null, data: null, error: null, meetingName: null }
       : { meeting_id: meetingId, status: 'completed', start: 'a1', end: now, data: { markdown: summaryMarkdown }, error: null, meetingName: 'Weekly planning' }),

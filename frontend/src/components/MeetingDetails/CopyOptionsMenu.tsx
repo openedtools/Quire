@@ -22,6 +22,7 @@ export function CopyOptionsMenu() {
   const rows: [keyof CopyOptions, string, string][] = [
     ['timestamps', 'Timestamps', 'The time into the recording, like [01:05]'],
     ['speakers', 'Speaker names', 'Who said each line'],
+    ['paragraphs', 'Join into paragraphs', 'Short lines of one speaker become one paragraph'],
     ['heading', 'Title and date', 'A heading above the transcript'],
   ];
 

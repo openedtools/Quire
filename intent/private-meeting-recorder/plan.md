@@ -809,6 +809,13 @@ Asked for after trying 0.5.0: when copying a transcript, choose whether it has t
 * **iPhone:** the Copy on the Transcript tab becomes a menu with the same Timestamps and Speaker names choices (no heading on the phone).
 * Summaries, answers and notes copy as before. Copying is the person's own action; nothing is sent anywhere.
 
+## Paragraphs (the owner's request, 2026-12-01)
+
+Asked after trying 0.6.0: one sentence was often split into several lines, each with its own time. Cause: the speech detector closes a line after half a second of quiet. Chosen path: group for reading and copying (a longer pause threshold is a separate, later trial).
+* Lines of one speaker with at most 2.5 s between them show as one paragraph under the first line's time; limits of 60 s, 700 characters and continued-part breaks; a live-streaming line stands alone. Lines are unchanged underneath, so each can still be edited (the Edit mark floats beside the text) and Ask still jumps to a line.
+* Copy gains "Join into paragraphs" (on by default) for Copy and Copy notes + transcript.
+* Shared rules and cases: `docs/vault-fixtures/paragraphs.json`, read by both apps' tests. Requirement F-COPY-2, acceptance AC-COPY-2.
+
 ## Deviations from this plan (recorded as the work proceeds)
 
 | WP | Plan said | What was done | Why |

@@ -31,7 +31,7 @@ test('an answer cites a time that jumps to its line', async ({ page }) => {
   await expect(box.getByText('Sam drafts the board note by Friday')).toBeVisible();
   await expect(box.getByText('AI generated. Answered from the whole transcript')).toBeVisible();
   await page.getByRole('button', { name: 'Go to 00:28' }).click();
-  await expect(page.locator('#segment-t3')).toHaveClass(/bg-accent-tint/);
+  await expect(page.locator('#line-t3')).toHaveClass(/bg-accent-tint/);
   await page.screenshot({ path: path.join(OUT, `08-ask-${test.info().project.name}.png`) });
 });
 
