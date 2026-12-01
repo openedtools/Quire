@@ -111,14 +111,30 @@ test('topics: found on request, linked to people and meetings, renamed and remov
   await expect(panel).toContainText('Budget review with finance');
   await expect(panel.getByRole('button', { name: 'Alex Morgan, in 2 meetings on Board note' })).toBeVisible();
 
-  // Rename merges into an existing topic; remove takes it away
+  // Rename merges into an existing topic; it reaches a meeting outside the filter, so it asks first
   await panel.getByRole('button', { name: 'Rename Board note' }).click();
   await page.getByLabel('New name for Board note').fill('Venue booking');
   await page.keyboard.press('Enter');
+  const ask = page.getByRole('dialog', { name: 'Rename topic' });
+  await expect(ask).toContainText('including 1 meeting outside these filters');
+  await ask.getByRole('button', { name: 'Rename' }).click();
   await expect(panel.getByRole('button', { name: /^Board note/ })).toHaveCount(0);
   await expect(panel.getByRole('button', { name: /^Venue booking/ })).toContainText('3 meetings');
+  await expect(page.locator(':focus')).toHaveAccessibleName('Rename Venue booking');
+
+  // Remove asks first, with the count
   await panel.getByRole('button', { name: 'Remove Venue booking' }).click();
+  const removing = page.getByRole('dialog', { name: 'Remove topic' });
+  await expect(removing).toContainText('from 3 meetings');
+  await removing.getByRole('button', { name: 'Remove' }).click();
   await expect(panel).toContainText('No topics yet in these meetings');
+
+  // Look again goes over every meeting here, after saying so
+  await panel.getByRole('button', { name: 'Look again' }).click();
+  await page.getByRole('dialog', { name: 'Look again' }).getByRole('button', { name: 'Look again' }).click();
+  await expect(panel.getByRole('button', { name: 'Find topics' })).toBeVisible();
+  const after = await page.evaluate(() => (window as unknown as { __mockArgs: [string, Record<string, unknown>][] }).__mockArgs);
+  expect(after.filter(([c]) => c === 'api_find_topics').length).toBe(4);
 });
 
 test('a person page lists what they talk about (PG4)', async ({ page }) => {

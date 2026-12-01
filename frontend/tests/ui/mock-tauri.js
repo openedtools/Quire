@@ -194,11 +194,12 @@
     // Topics (Phase G, G5): two made-up topics, one meeting not looked at yet
     api_topics_overview: () => ({
       topics: [...topics.entries()].map(([topic, ids]) => ({
-        topic, meeting_ids: ids,
+        topic, meeting_ids: ids, all_meetings: ids.length + (topic === 'Board note' ? 1 : 0),
         people: [{ id: 'p1', name: 'Alex Morgan', meetings: ids.length }, { id: 'p2', name: 'Sam Lee', meetings: 1 }],
       })).sort((a, b) => b.meeting_ids.length - a.meeting_ids.length),
       meetings: meetings.map(({ id, title, created_at, folder_id }) => ({ id, title, created_at, folder_id })),
       not_looked_at: lookedAt ? [] : ['meeting-3'],
+      with_transcript: ['meeting-1', 'meeting-2', 'meeting-3'],
     }),
     api_find_topics: ({ meetingId }) => { lookedAt = true; topics.set('Venue booking', [...(topics.get('Venue booking') ?? []), meetingId]); return ['Venue booking']; },
     api_rename_topic: ({ from, to }) => { const ids = topics.get(from) ?? []; topics.delete(from); topics.set(to, [...new Set([...(topics.get(to) ?? []), ...ids])]); return null; },

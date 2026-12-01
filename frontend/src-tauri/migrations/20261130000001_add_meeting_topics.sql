@@ -18,3 +18,12 @@ CREATE TABLE IF NOT EXISTS meeting_topics_found (
     found_at TEXT NOT NULL,
     FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE
 );
+
+-- Topics the person removed or renamed away in a meeting: finding topics again never brings them
+-- back there
+CREATE TABLE IF NOT EXISTS meeting_topics_hidden (
+    meeting_id TEXT NOT NULL,
+    topic TEXT NOT NULL COLLATE NOCASE,
+    PRIMARY KEY (meeting_id, topic),
+    FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE
+);

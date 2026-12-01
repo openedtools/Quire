@@ -226,6 +226,8 @@ export interface TopicPerson {
 export interface Topic {
   topic: string;
   meeting_ids: string[];
+  /** Meetings with this topic in all, which a rename or removal changes */
+  all_meetings: number;
   people: TopicPerson[];
 }
 
@@ -234,6 +236,8 @@ export interface TopicsOverview {
   meetings: MapMeeting[];
   /** Meetings with a transcript the model has not looked at yet */
   not_looked_at: string[];
+  /** Every meeting here with a transcript, for Look again */
+  with_transcript: string[];
 }
 
 export interface MeetsWith {
