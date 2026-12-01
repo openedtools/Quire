@@ -21,6 +21,7 @@ fn main() {
     builder.init();
 
     // Async logger will be initialized lazily when first needed (after Tauri runtime starts)
-    log::info!("Starting application...");
+    // The version in the log, so a log sent in says which build wrote it
+    log::info!("Starting Quire {}", env!("CARGO_PKG_VERSION"));
     app_lib::run();
 }

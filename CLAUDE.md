@@ -10,7 +10,7 @@ Frontend, from `frontend/`:
 - `pnpm install`, `pnpm dev` (port 3118), `pnpm tauri:dev`, `pnpm tauri:build`
 - `pnpm typecheck` (tsc), `pnpm lint` (custom repo checks), `pnpm test`, `pnpm verify` (all three)
 - Windows installer: `frontend\build_installer_windows.bat`
-- Release (Mac): `frontend/scripts/release.sh [--windows-tested]` builds both installers from the pushed commit and publishes the latest GitHub release with stable names (`Quire-mac-arm64.dmg`, `Quire-windows-x64-setup.exe`) plus FFmpeg's GPL licence, source and notes. Publish after each verified phase or when the owner asks.
+- Release (Mac): every release has its own version number, three numbers (0.5.0, then 0.5.1 for a small fix, 0.6.0 for new features). Before releasing, raise it with `node frontend/scripts/lint/versions.mjs set 0.5.1` (it changes the app, the npm package, the Rust crate and Cargo.lock together; a lint check keeps them equal), commit and push. Then `frontend/scripts/release.sh [--windows-tested]` builds both installers from the pushed commit and publishes the latest GitHub release: tag `v0.5.1`, title "Quire 0.5.1", installers named with the version (`Quire-0.5.1-mac-arm64.dmg`, `Quire-0.5.1-windows-x64-setup.exe`) and fixed-name copies (`Quire-mac-arm64.dmg`, `Quire-windows-x64-setup.exe`) for the "latest" links, plus FFmpeg's GPL licence, source and notes. The script refuses a version that is already released. The version shows in Quire (sidebar foot, About), in Windows' installed apps list and in the log file's first line. Publish after each verified phase or when the owner asks.
 
 Rust, from `frontend/src-tauri/`:
 - `cargo check --lib`, `cargo test --lib`

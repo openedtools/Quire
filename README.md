@@ -50,7 +50,7 @@ Built in phases, each with its own spec, plan, tests and independent review (`in
 
 ## Building from source
 
-See [CLAUDE.md](CLAUDE.md) for the commands and the Windows, Linux and macOS setup. `frontend/scripts/release.sh` builds both installers on a Mac and publishes a release.
+See [CLAUDE.md](CLAUDE.md) for the commands and the Windows, Linux and macOS setup. `frontend/scripts/release.sh` builds both installers on a Mac and publishes a release; each release has its own version number (see CLAUDE.md), shown in Quire's sidebar and About page and in the installer's file name.
 
 ## Licence
 
