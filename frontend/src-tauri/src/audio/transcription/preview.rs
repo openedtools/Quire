@@ -69,8 +69,37 @@ pub fn enabled() -> bool {
 /// A new recording: nothing pending.
 pub fn reset() {
     GENERATION.fetch_add(1, Ordering::SeqCst);
+    SHOWN.lock().map(|mut s| s.clear()).ok();
     LAST_RUN.lock().map(|mut l| *l = None).ok();
     SLOT.lock().map(|mut s| *s = None).ok();
+}
+
+/// The last draft shown for each recent line, by the time its line starts: when a finished piece
+/// comes back empty or fails, its words are kept from here, so words the person saw are never
+/// lost (the owner's report, 2026-12-01).
+static SHOWN: Mutex<std::collections::VecDeque<(f64, String)>> = Mutex::new(std::collections::VecDeque::new());
+const SHOWN_KEPT: usize = 16;
+
+/// A draft was shown for the line starting at `start_secs`.
+pub fn shown(start_secs: f64, text: &str) {
+    if text.trim().is_empty() {
+        return;
+    }
+    if let Ok(mut shown) = SHOWN.lock() {
+        shown.retain(|(start, _)| (start - start_secs).abs() > 0.01);
+        shown.push_back((start_secs, text.trim().to_string()));
+        while shown.len() > SHOWN_KEPT {
+            shown.pop_front();
+        }
+    }
+}
+
+/// The draft shown for the piece starting at `start_secs` and lasting `duration_secs`, taken so it
+/// is used once. A draft belongs to a piece when it started within it.
+pub fn take_shown(start_secs: f64, duration_secs: f64) -> Option<String> {
+    let mut shown = SHOWN.lock().ok()?;
+    let i = shown.iter().rposition(|(start, _)| *start >= start_secs - 0.05 && *start < start_secs + duration_secs.max(0.1))?;
+    shown.remove(i).map(|(_, text)| text)
 }
 
 /// The open line closed (or was cut): earlier previews are out of date.

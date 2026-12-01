@@ -565,6 +565,92 @@ pub(crate) mod tests {
         assert_eq!(plain, capped);
     }
 
+    /// A made-up monologue spoken by the Mac's voice with no pauses (24.6 s), then 3 s of silence.
+    fn monologue() -> (Vec<f32>, f64) {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/garden-club-monologue.m4a");
+        let decoded = crate::audio::decoder::decode_audio_file(&path).unwrap();
+        let mut samples = decoded.to_whisper_format();
+        let speech = samples.len() as f64 / 16.0;
+        samples.extend(std::iter::repeat(0.0).take(16000 * 3));
+        let mut padded = vec![0.0f32; 16000];
+        padded.extend(samples);
+        (padded, speech)
+    }
+
+    /// Words heard in a long stretch of speech must all reach the transcriber: after the 14 s cuts
+    /// (PL3), the rest of the speech still comes out when the speaker pauses (the owner's report,
+    /// 2026-12-01: words seen in the draft, then gone).
+    #[test]
+    fn long_continuous_speech_loses_nothing_after_a_cut() {
+        let (audio, speech_ms) = monologue();
+        for cap in [None, Some(14_000u32), Some(8_000)] {
+            let mut vad = ContinuousVadProcessor::new(16000, 400).unwrap();
+            if let Some(ms) = cap {
+                vad = vad.with_max_segment_ms(ms);
+            }
+            let speech = speech_ms as f32 / 1000.0;
+            let (_, live, flushed) = feed_live(&mut vad, &audio);
+            let mut all: Vec<&SpeechSegment> = live.iter().chain(flushed.iter()).collect();
+            all.sort_by(|a, b| a.start_timestamp_ms.partial_cmp(&b.start_timestamp_ms).unwrap());
+            let covered_ms: f64 = all.iter().map(|s| s.samples.len() as f64 / 16.0).sum();
+            assert!(
+                // Silero trims a little at the very start and end, nothing in the middle
+                covered_ms >= speech_ms - 1500.0,
+                "{speech} s of speech, cut {cap:?}: only {covered_ms:.0} ms reached the transcriber in {} pieces: {:?}",
+                all.len(),
+                all.iter().map(|s| (s.start_timestamp_ms as i64, s.samples.len() / 16)).collect::<Vec<_>>()
+            );
+            for pair in all.windows(2) {
+                let end = pair[0].start_timestamp_ms + pair[0].samples.len() as f64 / 16.0;
+                assert!(pair[1].start_timestamp_ms - end < 300.0, "{speech} s of speech, cut {cap:?}: a gap between pieces at {end:.0} ms");
+            }
+        }
+    }
+
+    /// Stop pressed mid-sentence, after one or more cuts: the end-of-recording flush hands over
+    /// everything after the last cut.
+    #[test]
+    fn stopping_mid_speech_after_a_cut_loses_nothing() {
+        let (audio, speech_ms) = monologue();
+        // Stop at several points while still speaking: no trailing silence at all
+        for stop_s in [15.5f64, 20.0, 24.0] {
+            let end = ((1.0 + stop_s) * 16000.0) as usize;
+            let mut vad = ContinuousVadProcessor::new(16000, 400).unwrap().with_max_segment_ms(14_000);
+            let (_, live, flushed) = feed_live(&mut vad, &audio[..end.min(audio.len())]);
+            let covered: f64 = live.iter().chain(flushed.iter()).map(|s| s.samples.len() as f64 / 16.0).sum();
+            let spoken = (stop_s * 1000.0).min(speech_ms);
+            assert!(
+                covered >= spoken - 1500.0,
+                "stopped at {stop_s} s: {covered:.0} of {spoken:.0} ms reached the transcriber; live {:?}, flushed {:?}",
+                live.iter().map(|s| (s.start_timestamp_ms as i64, s.samples.len() / 16)).collect::<Vec<_>>(),
+                flushed.iter().map(|s| (s.start_timestamp_ms as i64, s.samples.len() / 16)).collect::<Vec<_>>()
+            );
+        }
+    }
+
+    /// The live path end to end with the real model: every piece the cuts hand over gets text.
+    /// Needs the model: `QUIRE_PARAKEET_DIR=<…>/parakeet-tdt-0.6b-v3-int8 cargo test -- --ignored`.
+    #[test]
+    #[ignore]
+    fn every_piece_of_a_monologue_is_transcribed() {
+        let Ok(dir) = std::env::var("QUIRE_PARAKEET_DIR") else { return };
+        let mut model = crate::parakeet_engine::model::ParakeetModel::new(&dir, true).unwrap();
+        let (audio, _) = monologue();
+        let mut vad = ContinuousVadProcessor::new(16000, 400).unwrap().with_max_segment_ms(14_000);
+        let (_, live, flushed) = feed_live(&mut vad, &audio);
+        let mut words = Vec::new();
+        for (i, piece) in live.iter().chain(flushed.iter()).enumerate() {
+            let text = model.transcribe_samples(piece.samples.clone()).unwrap().text;
+            eprintln!("PIECE {i}: {} ms -> {} characters", piece.samples.len() / 16, text.chars().count());
+            assert!(!text.trim().is_empty(), "piece {i} of {} ms came back empty", piece.samples.len() / 16);
+            words.extend(text.split_whitespace().map(|w| w.to_lowercase()));
+        }
+        let joined = words.join(" ");
+        for expected in ["garden", "benches", "budget", "spring", "summer"] {
+            assert!(joined.contains(expected), "\"{expected}\" was heard but is not in the transcript");
+        }
+    }
+
     #[test]
     fn test_vad_chunked_vs_single_processing() {
         // Generate 60 seconds of audio with speech patterns at 16kHz

@@ -31,6 +31,8 @@ macro_rules! perf_trace {
 // Re-export async logging macros for external use (removed due to macro conflicts)
 
 // Declare audio module
+/// The log file for diagnosing problems on a PC (counts and errors only)
+pub mod log_file;
 pub mod startup_dialog;
 pub mod api;
 pub mod ask;
