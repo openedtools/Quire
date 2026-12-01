@@ -63,7 +63,10 @@ pnpm install --frozen-lockfile
 # The signing script needs PowerShell; on the PC it skips signing anyway, so the result matches
 pnpm tauri build --runner cargo-xwin --target "$TARGET" --bundles nsis -c '{"bundle":{"windows":{"signCommand":null},"resources":{"binaries/llama-gpu-helper.exe":"llama-gpu-helper.exe"}}}'
 
-installer="$(ls "$CARGO_TARGET_DIR/$TARGET/release/bundle/nsis/"*-setup.exe)"
+# The installer of this version only: an older one can be left in the same folder
+version="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+installer="$(ls "$CARGO_TARGET_DIR/$TARGET/release/bundle/nsis/"Quire_"$version"_*-setup.exe 2>/dev/null | head -1)"
+[ -n "$installer" ] || { echo "No Quire $version installer was built in $CARGO_TARGET_DIR/$TARGET/release/bundle/nsis/." >&2; exit 1; }
 out="$HOME/Desktop/$(basename "${installer%.exe}")-$commit.exe"
 cp "$installer" "$out"
 echo

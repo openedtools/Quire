@@ -10,6 +10,9 @@
 # The release also carries FFmpeg's licence, its matching source code and build notes, because
 # both installers bundle a GPL build of FFmpeg.
 # Usage: frontend/scripts/release.sh [--windows-tested]   (set the flag after testing on the PC)
+# To check the packaging steps without building or publishing (testing the script only; never for
+# a real release, whose installers must be built from the commit it is tagged on):
+#   QUIRE_SKIP_BUILD=1 QUIRE_DRY_RUN=1 frontend/scripts/release.sh
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -53,15 +56,19 @@ export RUSTFLAGS="--remap-path-prefix=$HOME=~"
 export CFLAGS="-ffile-prefix-map=$HOME=~" CXXFLAGS="-ffile-prefix-map=$HOME=~"
 (cd frontend && node scripts/lint/privacy.mjs)
 
-echo "== Mac build of $short"
-CARGO_TARGET_DIR="$MAC_TARGET_DIR" cargo build --release -p llama-helper --features metal
-mkdir -p frontend/src-tauri/binaries
-cp "$MAC_TARGET_DIR/release/llama-helper" frontend/src-tauri/binaries/llama-helper-aarch64-apple-darwin
-(cd frontend && pnpm install --frozen-lockfile && CARGO_TARGET_DIR="$MAC_TARGET_DIR" pnpm tauri:build)
+if [ -z "${QUIRE_SKIP_BUILD:-}" ]; then
+  echo "== Mac build of $short"
+  CARGO_TARGET_DIR="$MAC_TARGET_DIR" cargo build --release -p llama-helper --features metal
+  mkdir -p frontend/src-tauri/binaries
+  cp "$MAC_TARGET_DIR/release/llama-helper" frontend/src-tauri/binaries/llama-helper-aarch64-apple-darwin
+  (cd frontend && pnpm install --frozen-lockfile && CARGO_TARGET_DIR="$MAC_TARGET_DIR" pnpm tauri:build)
 
-echo "== Windows build of $short"
-# RUSTFLAGS would override the Windows target flags (portable CPU, path remap) set by that script
-env -u RUSTFLAGS -u CXXFLAGS QUIRE_WIN_TARGET_DIR="$WIN_TARGET_DIR" frontend/scripts/build-windows-on-mac.sh
+  echo "== Windows build of $short"
+  # RUSTFLAGS would override the Windows target flags (portable CPU, path remap) set by that script
+  env -u RUSTFLAGS -u CXXFLAGS QUIRE_WIN_TARGET_DIR="$WIN_TARGET_DIR" frontend/scripts/build-windows-on-mac.sh
+else
+  echo "== Skipping the builds (QUIRE_SKIP_BUILD): using the installers already built"
+fi
 
 out="$HOME/Developer/cargo-target/release/$tag"
 rm -rf "$out"
@@ -155,6 +162,13 @@ under the GNU GPL; the FFmpeg licence, the matching source code and build notes 
 **Changes in this build**
 $changes
 EOF
+
+if [ -n "${QUIRE_DRY_RUN:-}" ]; then
+  echo "== Dry run: would publish $tag as \"Quire $version\" with:"
+  ls -l "$out" | awk 'NR>1 {print "   " $5 "  " $9}'
+  echo "Notes: $out/NOTES.md"
+  exit 0
+fi
 
 echo "== Publishing $tag"
 gh release create "$tag" --repo openedtools/Quire --target "$commit" --latest \
