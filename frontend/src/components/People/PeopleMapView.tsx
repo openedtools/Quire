@@ -10,10 +10,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { forceCenter, forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type SimulationNodeDatum } from 'd3-force';
-import { Network, Table } from 'lucide-react';
+import { Hash, Network, Table } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import type { MapLink, PeopleMap } from '@/types';
+import { TopicsPanel } from './TopicsPanel';
 
 const W = 760;
 const H = 520;
@@ -110,7 +111,7 @@ export function PeopleMapView({ onOpenPerson, onOpenMeeting }: { onOpenPerson: (
   const [minShared, setMinShared] = useState(1);
   const [mentions, setMentions] = useState(true);
   const [hideMe, setHideMe] = useState(true);
-  const [view, setView] = useState<'map' | 'table'>('map');
+  const [view, setView] = useState<'map' | 'table' | 'topics'>('map');
   const [map, setMap] = useState<PeopleMap | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -216,17 +217,20 @@ export function PeopleMapView({ onOpenPerson, onOpenMeeting }: { onOpenPerson: (
           Hide me{me ? ` (${me.name})` : ''}
         </label>
         <div className="ml-auto flex rounded-md border border-line-strong overflow-hidden" role="group" aria-label="View">
-          {(['map', 'table'] as const).map((v) => (
-            <button
-              key={v}
-              onClick={() => setView(v)}
-              aria-pressed={view === v}
-              className={cn('px-3 py-1.5 text-sm inline-flex items-center gap-1', view === v ? 'bg-accent-tint text-accent-strong' : 'text-ink-muted hover:bg-surface-hover')}
-            >
-              {v === 'map' ? <Network className="w-4 h-4" aria-hidden="true" /> : <Table className="w-4 h-4" aria-hidden="true" />}
-              {v === 'map' ? 'Map' : 'Table'}
-            </button>
-          ))}
+          {(['map', 'table', 'topics'] as const).map((v) => {
+            const Icon = v === 'map' ? Network : v === 'table' ? Table : Hash;
+            return (
+              <button
+                key={v}
+                onClick={() => setView(v)}
+                aria-pressed={view === v}
+                className={cn('px-3 py-1.5 text-sm inline-flex items-center gap-1', view === v ? 'bg-accent-tint text-accent-strong' : 'text-ink-muted hover:bg-surface-hover')}
+              >
+                <Icon className="w-4 h-4" aria-hidden="true" />
+                {v === 'map' ? 'Map' : v === 'table' ? 'Table' : 'Topics'}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -247,7 +251,9 @@ export function PeopleMapView({ onOpenPerson, onOpenMeeting }: { onOpenPerson: (
         </div>
       )}
 
-      {map && links.length === 0 && (
+      {view === 'topics' && <TopicsPanel filter={filter} onOpenPerson={onOpenPerson} onOpenMeeting={onOpenMeeting} />}
+
+      {view !== 'topics' && map && links.length === 0 && (
         <p className="text-sm text-ink bg-paper border border-line rounded-lg p-4">
           No links to show. Name the speakers in a few meetings (click a speaker label in the transcript), or loosen the filters.
         </p>

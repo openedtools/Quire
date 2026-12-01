@@ -18,6 +18,8 @@
   ];
   // The person marked as yourself on the people map (Phase G)
   let me = null;
+  const topics = new Map([['Board note', ['meeting-1', 'meeting-2']], ['Venue booking', ['meeting-1']]]);
+  let lookedAt = false;
   const people = [
     { id: 'p1', name: 'Alex Morgan', meeting_count: 3, last_meeting_at: now },
     { id: 'p2', name: 'Sam Lee', meeting_count: 2, last_meeting_at: now },
@@ -189,6 +191,19 @@
         unmatched_owners: ['The treasurer'], lines_capped: false,
       };
     },
+    // Topics (Phase G, G5): two made-up topics, one meeting not looked at yet
+    api_topics_overview: () => ({
+      topics: [...topics.entries()].map(([topic, ids]) => ({
+        topic, meeting_ids: ids,
+        people: [{ id: 'p1', name: 'Alex Morgan', meetings: ids.length }, { id: 'p2', name: 'Sam Lee', meetings: 1 }],
+      })).sort((a, b) => b.meeting_ids.length - a.meeting_ids.length),
+      meetings: meetings.map(({ id, title, created_at, folder_id }) => ({ id, title, created_at, folder_id })),
+      not_looked_at: lookedAt ? [] : ['meeting-3'],
+    }),
+    api_find_topics: ({ meetingId }) => { lookedAt = true; topics.set('Venue booking', [...(topics.get('Venue booking') ?? []), meetingId]); return ['Venue booking']; },
+    api_rename_topic: ({ from, to }) => { const ids = topics.get(from) ?? []; topics.delete(from); topics.set(to, [...new Set([...(topics.get(to) ?? []), ...ids])]); return null; },
+    api_remove_topic: ({ topic }) => { topics.delete(topic); return null; },
+    api_person_topics: ({ personId }) => (personId === 'p1' ? [['Board note', 2], ['Venue booking', 1]] : []),
     api_get_person_lines: () => transcripts.slice(0, 3).map((t) => ({ transcript_id: t.id, meeting_id: 'meeting-1', meeting_title: 'Weekly planning', meeting_created_at: now, text: t.text, audio_start_time: t.audio_start_time })),
     api_get_model_config: () => ({ provider: 'builtin-ai', model: 'qwen3.5:4b', whisperModel: 'large-v3', apiKey: null, ollamaEndpoint: null }),
     api_get_transcript_config: () => ({ provider: 'parakeet', model: 'parakeet-tdt-0.6b-v3-int8', apiKey: null }),

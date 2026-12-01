@@ -6,7 +6,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { CheckSquare, MessageSquareQuote, Users } from 'lucide-react';
+import { CheckSquare, Hash, MessageSquareQuote, Users } from 'lucide-react';
 import type { PersonLinks } from '@/types';
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -43,6 +43,17 @@ export function PersonLinksSections({
   const [failed, setFailed] = useState<string | null>(null);
   const [allCommitments, setAllCommitments] = useState(false);
   const [allMentions, setAllMentions] = useState(false);
+  const [topics, setTopics] = useState<[string, number][]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    invoke<[string, number][]>('api_person_topics', { personId })
+      .then((found) => !cancelled && setTopics(found))
+      .catch(() => !cancelled && setTopics([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [personId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -89,6 +100,23 @@ export function PersonLinksSections({
           </ul>
         )}
       </section>
+
+      {topics.length > 0 && (
+        <section className="bg-paper border border-line rounded-lg p-4" aria-labelledby="talks-about-heading">
+          <h3 id="talks-about-heading" className="text-sm font-semibold text-ink mb-2 flex items-center gap-2">
+            <Hash className="w-4 h-4 text-ink-muted" aria-hidden="true" />
+            Talks about
+          </h3>
+          <ul className="flex flex-wrap gap-1.5" data-testid="talks-about">
+            {topics.map(([topic, n]) => (
+              <li key={topic} className="px-2 py-0.5 text-xs rounded-full bg-surface text-ink">
+                {topic} · {n}
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-ink-muted mt-2">Topics of the meetings {name} was in, from People, Map, Topics.</p>
+        </section>
+      )}
 
       <section className="bg-paper border border-line rounded-lg" aria-labelledby="committed-heading">
         <h3 id="committed-heading" className="text-sm font-semibold text-ink px-4 pt-4 pb-1 flex items-center gap-2">

@@ -6,3 +6,4 @@
 pub mod commands;
 pub mod models;
 pub mod network;
+pub mod topics;

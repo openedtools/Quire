@@ -91,3 +91,37 @@ test('Hide me takes you, and only you, off the map (PG3)', async ({ page }) => {
   await page.getByLabel(/Hide me/).uncheck();
   await expect(map.getByRole('button', { name: /^Alex Morgan,/ })).toBeVisible();
 });
+
+test('topics: found on request, linked to people and meetings, renamed and removed (PG4)', async ({ page }) => {
+  await open(page, '/people?view=map');
+  await page.getByRole('button', { name: 'Topics', exact: true }).click();
+  const panel = page.getByTestId('topics-panel');
+  await expect(panel).toContainText('1 meeting here has not been looked at for topics yet');
+  await expect(panel).toContainText('only when you press Find topics');
+  await expect(panel.getByRole('button', { name: /^Board note/ })).toBeVisible();
+  await page.screenshot({ path: path.join(OUT, `54-people-topics-${test.info().project.name}.png`), fullPage: true });
+
+  await panel.getByRole('button', { name: 'Find topics' }).click();
+  await expect(panel).toContainText('Every meeting here with a transcript has been looked at');
+  const args = await page.evaluate(() => (window as unknown as { __mockArgs: [string, Record<string, unknown>][] }).__mockArgs);
+  expect(args.filter(([c]) => c === 'api_find_topics').map(([, a]) => a)).toEqual([{ meetingId: 'meeting-3' }]);
+
+  // A topic lists its meetings and people
+  await panel.getByRole('button', { name: /^Board note/ }).click();
+  await expect(panel).toContainText('Budget review with finance');
+  await expect(panel.getByRole('button', { name: 'Alex Morgan, in 2 meetings on Board note' })).toBeVisible();
+
+  // Rename merges into an existing topic; remove takes it away
+  await panel.getByRole('button', { name: 'Rename Board note' }).click();
+  await page.getByLabel('New name for Board note').fill('Venue booking');
+  await page.keyboard.press('Enter');
+  await expect(panel.getByRole('button', { name: /^Board note/ })).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: /^Venue booking/ })).toContainText('3 meetings');
+  await panel.getByRole('button', { name: 'Remove Venue booking' }).click();
+  await expect(panel).toContainText('No topics yet in these meetings');
+});
+
+test('a person page lists what they talk about (PG4)', async ({ page }) => {
+  await open(page, '/people?id=p1');
+  await expect(page.getByTestId('talks-about')).toContainText('Board note · 2');
+});

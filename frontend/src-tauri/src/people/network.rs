@@ -495,15 +495,20 @@ fn pair(a: &str, b: &str) -> (String, String) {
     if a < b { (a.to_string(), b.to_string()) } else { (b.to_string(), a.to_string()) }
 }
 
-/// The map for the filter (PG1, PG3).
-pub async fn people_map(pool: &SqlitePool, filter: &MapFilter) -> Result<PeopleMap, PeopleError> {
-    let people = all_people(pool).await?;
-    let meetings: Vec<MapMeeting> = all_meetings(pool)
+/// The meetings a filter selects, newest first (the map and the topics share it).
+pub async fn filtered_meetings(pool: &SqlitePool, filter: &MapFilter) -> Result<Vec<MapMeeting>, PeopleError> {
+    Ok(all_meetings(pool)
         .await?
         .into_iter()
         .filter(|m| in_range(&m.created_at, filter))
         .filter(|m| filter.folder_id.as_ref().map_or(true, |f| m.folder_id.as_ref() == Some(f)))
-        .collect();
+        .collect())
+}
+
+/// The map for the filter (PG1, PG3).
+pub async fn people_map(pool: &SqlitePool, filter: &MapFilter) -> Result<PeopleMap, PeopleError> {
+    let people = all_people(pool).await?;
+    let meetings = filtered_meetings(pool, filter).await?;
     let order: HashMap<&str, usize> = meetings.iter().enumerate().map(|(i, m)| (m.id.as_str(), i)).collect();
 
     let mut present: HashMap<String, BTreeSet<String>> = HashMap::new();

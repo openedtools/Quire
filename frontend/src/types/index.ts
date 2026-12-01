@@ -216,6 +216,26 @@ export interface PeopleMap {
   lines_capped: boolean;
 }
 
+/** Topics that link meetings (Phase G, G5): found by the chosen model on request, editable. */
+export interface TopicPerson {
+  id: string;
+  name: string;
+  meetings: number;
+}
+
+export interface Topic {
+  topic: string;
+  meeting_ids: string[];
+  people: TopicPerson[];
+}
+
+export interface TopicsOverview {
+  topics: Topic[];
+  meetings: MapMeeting[];
+  /** Meetings with a transcript the model has not looked at yet */
+  not_looked_at: string[];
+}
+
 export interface MeetsWith {
   person_id: string;
   name: string;

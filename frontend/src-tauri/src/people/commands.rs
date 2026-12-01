@@ -297,3 +297,51 @@ pub async fn api_set_me(
         .await
         .map_err(|e| ui_error("api_set_me", e))
 }
+
+// ---------------------------------------------------------------- topics (Phase G, G5)
+
+/// Asks the summary model chosen in Settings for one meeting's topics, only when the person
+/// presses "Find topics" (PG4). A cloud model gets the transcript, as for a summary, and only
+/// with the cloud switch on.
+#[tauri::command]
+pub async fn api_find_topics<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    state: tauri::State<'_, AppState>,
+    meeting_id: String,
+) -> Result<Vec<String>, String> {
+    let app = app.clone();
+    let generate = |instructions: &'static str, prompt: String| async move {
+        crate::summary::auto_name::complete_with_chosen_model(&app, instructions, &prompt, None).await
+    };
+    super::topics::find_topics(state.db_manager.pool(), &meeting_id, generate).await.map_err(|e| {
+        // log-ok: the error's kind only, never the transcript or a reply
+        log_error!("api_find_topics: {}", crate::summary::auto_name::error_kind(&e));
+        e
+    })
+}
+
+#[tauri::command]
+pub async fn api_topics_overview(
+    state: tauri::State<'_, AppState>,
+    filter: Option<super::network::MapFilter>,
+) -> Result<super::topics::TopicsOverview, String> {
+    super::topics::topics_overview(state.db_manager.pool(), &filter.unwrap_or_default())
+        .await
+        .map_err(|e| ui_error("api_topics_overview", e))
+}
+
+#[tauri::command]
+pub async fn api_rename_topic(state: tauri::State<'_, AppState>, from: String, to: String) -> Result<(), String> {
+    super::topics::rename_topic(state.db_manager.pool(), &from, &to).await.map_err(|e| ui_error("api_rename_topic", e))
+}
+
+#[tauri::command]
+pub async fn api_remove_topic(state: tauri::State<'_, AppState>, topic: String) -> Result<(), String> {
+    super::topics::remove_topic(state.db_manager.pool(), &topic).await.map_err(|e| ui_error("api_remove_topic", e))
+}
+
+/// "Talks about" on the person page: topics of the meetings they were in.
+#[tauri::command]
+pub async fn api_person_topics(state: tauri::State<'_, AppState>, person_id: String) -> Result<Vec<(String, usize)>, String> {
+    super::topics::person_topics(state.db_manager.pool(), &person_id).await.map_err(|e| ui_error("api_person_topics", e))
+}

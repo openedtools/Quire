@@ -752,6 +752,7 @@ Status: PG1, PG3, PG4 and PG5 chosen by the owner on 2026-11-30, all as recommen
   * Hide me hides only you; "me" comes from the server, so the switch works when you are not on the current map; merging away the person marked as you keeps the mark.
   * The map: people come before lines in the tab order, lines get a focus ring and grow when hovered, focused or chosen, a mention between two people who also met is bowed so the lines do not overlap, and hovering a person shows a ring in both themes.
   * The person page reloads its links after a rename; filter changes wait a quarter second before searching.
+* **G5 topics: the button is the opt-in.** The plan said topics are "off until you turn it on". There is no separate switch: nothing is asked of the model until you press Find topics in People, Map, Topics, which says which model is used and that a cloud model receives the transcript. Topics are edited by renaming (which merges) and removing in that list, not on each meeting's page.
 
 ## Deviations from this plan (recorded as the work proceeds)
 
