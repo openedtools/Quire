@@ -67,6 +67,18 @@ final class TapConverter: @unchecked Sendable {
     }
 }
 
+extension Recorder {
+    /// The microphone tap, built outside the main actor: iOS calls it on its own audio thread,
+    /// and a closure written inside this main-actor class would be checked for the main thread
+    /// at run time and stop the app at the first buffer (the 0:00 freeze on a real iPhone).
+    nonisolated static func tapBlock(_ converter: TapConverter, deliver: @escaping @Sendable (Converted) -> Void) -> AVAudioNodeTapBlock {
+        { buffer, _ in
+            guard let converted = converter.convert(buffer) else { return }
+            deliver(converted)
+        }
+    }
+}
+
 /// A converted buffer handed from the audio thread to the main actor once, never shared after.
 struct Converted: @unchecked Sendable {
     let buffer: AVAudioPCMBuffer
@@ -189,10 +201,10 @@ final class Recorder {
                 file = try RecordingAudio.makeFile(at: audioURL)
             }
             tapInstalled = true
-            input.installTap(onBus: 0, bufferSize: 4096, format: inputFormat) { [weak self] buffer, _ in
-                guard let converted = tapConverter.convert(buffer) else { return }
-                Task { @MainActor in self?.handle(converted) }
-            }
+            input.installTap(onBus: 0, bufferSize: 4096, format: inputFormat,
+                             block: Recorder.tapBlock(tapConverter) { [weak self] converted in
+                                 Task { @MainActor in self?.handle(converted) }
+                             })
             observe()
             try engine.start()
             try session?.save()
