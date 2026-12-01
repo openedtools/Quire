@@ -22,6 +22,10 @@ describe('transcription model readiness', () => {
     });
   });
 
+  test('Soniox is ready when its local fallback, Parakeet, is (owner report 2026-12-01)', () => {
+    expect(getProviderCommands('soniox')).toEqual(getProviderCommands('parakeet'));
+  });
+
   test('does not silently treat an unsupported provider as Parakeet', () => {
     expect(getProviderCommands('deepgram')).toBeNull();
   });
