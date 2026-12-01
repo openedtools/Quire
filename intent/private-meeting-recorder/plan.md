@@ -706,6 +706,39 @@ Status: approved by the owner on 2026-11-30 at the plan gate, PQ1 to PQ3 as reco
 * **Q5 review fixes.** The independent review found the fallback caught only a crash: a model that failed to load on the card, or a hung driver, kept failing every time. Now any failure of a request on the graphics-card engine (stop, error reply or time-out), unless the person cancelled it, switches to the processor engine for the session and runs the same request again there once. The engine also counts only separate graphics cards (integrated graphics share system memory and can be slower than the processor), offloads the whole model when it and its cache fit instead of capping at an estimated layer count, and the health and idle loops of an earlier engine process now stop when a new one starts. The Windows cross-build was checked: the installer holds `llama-gpu-helper.exe` next to `llama-helper.exe`, keeps the templates and ONNX Runtime, and has no home-folder paths. Left as is: the model lists fetch on each keystroke of a typed key (the existing pattern, only with the cloud switch on), and a dated preview model name shows "No price on file".
 * **Not verified on a real PC yet.** The graphics-card engine has only been built and inspected on the Mac; whether it starts, how much faster it is, and the fallback on a PC without a Vulkan driver need a check on Windows.
 
+## Phase G. The people map: who meets with whom, what each person committed to, shared topics
+
+Status: draft for the plan gate, 2026-11-30. Asked for by the owner after trying the Phase Q build ("a network map from the people, for cross correlation in meetings"). Desktop only in this phase. Branch `enhance/quire-people-map`. Same rules: tests first, one commit per item, independent review, made-up fixtures only (no real names anywhere in tests, screenshots or the repository).
+
+### What the research found (shapes the plan)
+* Most of the data already exists. `people` is the directory and `meeting_speakers` links each meeting's speaker slots to a person, so "who was in which meeting" is one query. The People page (`components/People/PeopleView.tsx`) already shows a person's notes, voice memory, meetings and a search of what they said. It does not show who they meet with, what they committed to, or what they talk about.
+* Commitments need no AI. Every built-in template with action items writes them as a table with an **Owner** column (for example `| **Owner** | Task | Due | ... |` in `standard_meeting.json`), so they can be read from the saved summary and matched to people by name.
+* People are also *mentioned* in meetings they did not attend ("ask Sam about the tap"). A person's name, as typed in People, can be found in transcript lines with a whole-word match. A first name shared by two people is ambiguous and has to be shown as such, never guessed.
+* Topics need the model. The desktop already makes a separate short call for names (`summary/naming.rs`); a similar call can list a meeting's main topics (projects, organisations, recurring subjects). On a small local model it takes seconds per meeting and adds noise, so it is a separate, later step.
+* No graph library is installed. `d3-force` (ISC licence, small, no DOM of its own) can lay out the people while the app draws the SVG itself from the design tokens, so light and dark, contrast and keyboard focus follow the existing rules.
+* The map is only as good as the speaker names: a meeting where speakers are still "Speaker 1" adds no one. The map has to say how many meetings it cannot use and why.
+* This is sensitive. A picture of who meets whom, and what they promised, is more revealing than any one meeting. It is computed on this computer from data already here; nothing new is sent anywhere, and nothing is added to the vault.
+
+### Decisions for you at this gate
+* **PG1. What links two people.** Recommended: a line between two people for each meeting they were both in (thicker for more meetings), and optionally a dashed line when one *mentioned* the other in a meeting. Clicking a line lists the meetings behind it, newest first. Alternative: meetings only, no mentions.
+* **PG2. The person page.** Recommended: add three sections to the existing page: "Meets most with" (people and meeting counts), "Committed to" (action items naming them as owner, with the meeting, the due date, and a link to the line it came from), and "Mentioned in" (meetings they were talked about but not in). Alternative: a separate dashboard screen.
+* **PG3. The map screen.** Recommended: a "Map" view on the People page: a force-laid-out graph of people, sized by number of meetings; filters for a date range, a folder and a minimum number of shared meetings; click a person to open their page, hover or focus a line to see the meetings. "You" (the person marked as yourself) can be hidden, since you are in almost every meeting and would sit in the middle of everything. A table view of the same links is beside it for keyboard and screen reader use (WCAG). Alternative: the table view only, no graph.
+* **PG4. Topics.** Recommended: in a later step (G5), opt-in: "Find topics" asks the chosen model for up to five topics per meeting, stored on this computer and editable; topics then link meetings on the map and on person pages ("Sam and Alex both talk about the pond budget"). Off until you turn it on. Alternative: no topics in this phase.
+* **PG5. Ask across meetings.** Recommended: later, not in this phase. Questions like "What has Sam promised this month?" need answers drawn from many meetings at once, with the same citation checks as Ask, and deserve their own plan once the map shows what is worth asking. Alternative: include a first version now.
+* **PG6. Privacy.** Recommended: the map, mentions, commitments and topics stay on this computer; they are derived from meetings and are rebuilt when a meeting changes or is deleted, so a deleted meeting leaves nothing behind in the map. Nothing goes into the vault or to the iPhone in this phase. The People page says this in one sentence.
+
+### Order of work
+* **G1** the link data in Rust: shared meetings per pair, mentions with whole-word matching and ambiguous names marked, action-item owners read from summaries; all with made-up fixtures, rebuilt on meeting change and delete (PG1, PG6); **G2** the person page sections (PG2); **G3** the map and its table view, filters, "hide me" (PG3); **G4** close-out of the map: verify, independent review, screenshots in both themes; **G5** topics, opt-in (PG4), with its own review; **G6** a desktop release when you ask.
+
+### Your checklist after Phase G
+* Name the speakers in a few real meetings, then open People, Map: check the lines match who was in which meeting, click a line and a person, hide yourself, filter to one folder. Open a person and check "Committed to" against their meetings' action items. Turn on topics, run "Find topics" on a few meetings and correct one.
+
+### Risks
+* Unnamed speakers leave people out; the map counts the meetings it cannot use and links to naming them.
+* Owners in action items are written by the model ("Sam", "Sam B.", "the treasurer"); only names that match one person are linked, the rest are listed as "not matched".
+* A first name shared by two people cannot be resolved from a mention; such mentions are shown as ambiguous rather than guessed.
+* A graph with hundreds of people gets crowded; the minimum-shared-meetings filter and the date range keep it readable, and the table view always works.
+
 ## Deviations from this plan (recorded as the work proceeds)
 
 | WP | Plan said | What was done | Why |
