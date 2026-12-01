@@ -171,6 +171,13 @@ Status: accepted by the owner on 2026-11-02 ("Accept as recommended"). Requested
 8. **F-MD-8 (M)** Never exported: audio, voiceprints, keys, settings, Ask history. Remote content is not made fetchable: image embeds and raw HTML in the summary and transcript are written as plain text, so Obsidian makes no network request when it opens a file.
 9. **F-MD-9 (S)** Exported files are never read back. Edits in Obsidian do not change Quire. Two-way editing waits for Phase F.
 
+### 2.14 The people map (F-MAP)
+Status: accepted by the owner on 2026-11-30 with Phase G in `plan.md` (PG1 to PG6 as recommended). Desktop only. Derived from meetings, speakers, transcripts and summaries already on this computer; computed on request and never stored, sent or added to the vault.
+1. **F-MAP-1 (S)** The link data: two people are linked by each meeting where both were named speakers, and, when mentions are shown, by each meeting where one named the other while the other was not there. A name matches as whole words with a capital first letter; a first name of three or more letters matches alone; a name two people share is counted as ambiguous and never assigned. A deleted or changed meeting leaves no link behind.
+2. **F-MAP-2 (S)** The person page adds "Meets most with" (people and meetings together), "Committed to" (action items from summary tables with an Owner column that name exactly this person, with the meeting, due date and cited time) and "Mentioned in" (lines naming them in meetings they were not in), each linking to the person or meeting.
+3. **F-MAP-3 (S)** People, Map: people sized by their meetings, solid lines for meetings together (thicker for more), dashed for mentions, filters for a date range, a folder, a minimum of shared meetings and mentions, and "Hide me" for the person marked "This is me" (at most one). A line lists its meetings; a person opens their page. A table view lists the same links. The map says how many meetings have no named speakers and how many mentions were ambiguous.
+4. **F-MAP-4 (M)** Accessibility and privacy: every person and line on the map is reachable and operable from the keyboard with a spoken label; the colours come from the tokens in both themes; the map makes no network request.
+
 ### 2.10 Non-functional (NF)
 1. **NF-1 Offline by default.** With sync off and the cloud switch off, the only network traffic is a model download the user starts. A network inventory test lists every outbound call site with the setting that enables it, and fails when a call site is added without an entry.
 2. **NF-2 Accessibility.** WCAG 2.2 AA for contrast and keyboard use (F-UI-3, F-UI-8). Touch and click targets at least 24 by 24 px.
@@ -422,6 +429,8 @@ All checks are run in Stage 4 and their output is pasted into the pull request. 
 | AC-HK-8 | ffmpeg licence | Run `ffmpeg -version` on the bundled binary | The result is recorded in the PR; if it is GPL, one of the three resolutions in concern 17 is applied |
 | AC-HK-9 | Migration backup | Test | A dated backup exists before a new migration runs; only the last three are kept |
 | AC-NF-1 | Performance | Benchmarks with fixtures | A sweep over 1,000 meetings takes under 2 s when nothing is due; the reminder adds under 100 ms; startup is within 10 percent of `818ef52`; export of 500 meetings takes under 60 s on the target PC |
+| AC-MAP-1 | Link data | Rust tests with a made-up garden club in an in-memory database | Shared meetings, mentions of someone absent, newest-first meeting lists, filters, ambiguous first names, owners matched to one person or none, nothing left after a meeting is deleted, at most one "me" |
+| AC-MAP-2 | Person page and map | UI tests in both themes against the mock core | The three sections show and link; This is me toggles; the map draws met and mentioned lines, a line lists its meetings from the keyboard, the filters and Hide me change what is drawn, the table lists the same links, a person opens their page |
 | AC-NF-2 | Atomicity | Kill-the-process tests during a sweep and an export | No half-written note or sidecar; no meeting marked `deleted` whose files still exist |
 | AC-NF-3 | Portability | `cargo check --lib` and a grep | Builds on Linux with Windows-only code behind `cfg(windows)`; paths come from Tauri path APIs |
 | AC-PROC-1 | Build and test | `cargo test --lib`, `pnpm exec tsc --noEmit`, `pnpm lint`, UI tests | All green, output pasted |
@@ -482,6 +491,9 @@ Every requirement maps to at least one criterion. `scripts/check-traceability.mj
 | F-MD-5 | AC-MD-5 |
 | F-MD-6, F-MD-9 | AC-MD-4 |
 | F-MD-8 | AC-MD-6, AC-MD-7 |
+| F-MAP-1 | AC-MAP-1 |
+| F-MAP-2, F-MAP-3 | AC-MAP-2 |
+| F-MAP-4 | AC-MAP-2, AC-HK-3 |
 | F-CON-1, F-CON-2, F-CON-3 | AC-CON-1 |
 | F-CON-4, F-CON-5 | AC-CON-2 |
 | F-CON-6 | AC-CON-3 |
@@ -702,3 +714,9 @@ With Phase Q in `plan.md`:
 * F-MOD-3 and AC-MOD-6: one API transcription provider comes back, Soniox, live (PQ2). It is labelled "Sends audio to Soniox", cannot be set up while the cloud switch is off, and with the switch off or no key a recording is transcribed by the local model and the person is told once. Only speech the voice detector finds is sent; the recording itself stays on this computer. Soniox's speaker numbers become the meeting's speakers when it is saved, instead of speaker detection. When Soniox fails mid-meeting, the line and the rest of the recording are transcribed locally. Under Transcription a price sheet compares speech-to-text services (only Soniox is built in). The key lives in the credential store and never returns to the window.
 * NF-1: the network inventory gains two call sites, the Gemini model list and the Soniox WebSocket, both behind the cloud switch, and now recognises WebSocket connections. Gemini summaries and Ask go through the existing tagged chat call site.
 
+## 19. Amendments for Phase G (accepted 2026-11-30)
+
+With Phase G in `plan.md`:
+* F-MAP-1 to F-MAP-4 (new section 2.14): the people map, person page links and "This is me".
+* Data: `people.is_me` (migration `20261130000000_add_person_is_me.sql`), at most one person. The map itself is not stored.
+* NF-1: no new call site; the map is computed from local data.
