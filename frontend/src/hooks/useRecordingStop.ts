@@ -252,7 +252,18 @@ export function useRecordingStop(
         });
 
         try {
-          const responseData = await storageService.saveMeeting(
+          // Continue recording: this recording is a new part of a finished meeting (2026-12-01).
+          // Read from the session's own recovery record, never the window's current target
+          const sessionKey = sessionStorage.getItem('indexeddb_current_meeting_id');
+          const sessionMeta = sessionKey ? await indexedDBService.getMeetingMetadata(sessionKey).catch(() => null) : null;
+          const continueId = sessionMeta?.continuing ? sessionMeta.targetMeetingId ?? null : null;
+          let continueNotice: string | null = null;
+          const responseData = continueId
+            ? await storageService.continueMeeting(continueId, freshTranscripts, folderPath).then((r) => {
+                continueNotice = r.notice;
+                return { meeting_id: r.meeting_id };
+              })
+            : await storageService.saveMeeting(
             savedMeetingName || meetingTitle || 'New Meeting',  // PREFER savedMeetingName (backend source)
             freshTranscripts,
             folderPath,
@@ -310,10 +321,16 @@ export function useRecordingStop(
             }
           }
 
-          // Thoughts are filed and marked before finalizing, so no speakers are detected (PN4)
-          if (endRecordingKind() === THOUGHTS) await markThoughts(meetingId).catch((e) => console.error('Could not file the thoughts:', e));
-          // Retention starts now; with Off the audio goes once the save is confirmed (spec F-RET-3)
-          await finalizeRecording(meetingId);
+          if (continueId) {
+            // Already filed and finalized: the save added the part and worked out its audio again
+            endRecordingKind();
+            if (continueNotice) toast.warning('Part added', { description: continueNotice, duration: 10000 });
+          } else {
+            // Thoughts are filed and marked before finalizing, so no speakers are detected (PN4)
+            if (endRecordingKind() === THOUGHTS) await markThoughts(meetingId).catch((e) => console.error('Could not file the thoughts:', e));
+            // Retention starts now; with Off the audio goes once the save is confirmed (spec F-RET-3)
+            await finalizeRecording(meetingId);
+          }
 
           // Mark meeting as saved in IndexedDB (for recovery system)
           await markMeetingAsSaved();
@@ -346,7 +363,7 @@ export function useRecordingStop(
           setStatus(RecordingStatus.COMPLETED);
 
           // Show success toast with navigation option
-          toast.success('Recording saved successfully!', {
+          toast.success(continueId ? 'Added to the recording' : 'Recording saved successfully!', {
             description: `${freshTranscripts.length} transcript segments saved.`,
             action: {
               label: 'View Meeting',
@@ -359,7 +376,8 @@ export function useRecordingStop(
 
           // Auto-navigate after a short delay with source parameter
           setTimeout(() => {
-            router.push(`/meeting-details?id=${meetingId}&source=recording`);
+            // A continued meeting's summary or prompt is made again from the whole transcript
+            router.push(`/meeting-details?id=${meetingId}&source=recording${continueId ? '&continued=1' : ''}`);
             clearTranscripts()
 
             // Reset to IDLE after navigation

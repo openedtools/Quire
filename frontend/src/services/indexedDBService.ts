@@ -17,6 +17,7 @@ export interface MeetingMetadata {
   savedToSQLite: boolean;     // Flag: saved to backend DB
   folderPath?: string;        // Path to recording folder
   targetMeetingId?: string;   // Notes-first meeting the recording belongs to (spec F-NM-3)
+  continuing?: boolean;       // Continue recording: added to targetMeetingId as a new part (2026-12-01)
 }
 
 export interface StoredTranscript {

@@ -3,7 +3,11 @@
 import { useState, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
-import { Copy, FolderOpen, RefreshCw, SpellCheck } from 'lucide-react';
+import { Copy, FolderOpen, Mic, RefreshCw, SpellCheck } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { toast } from 'sonner';
+import { continueRecording } from '@/lib/continueRecording';
+import { useRecordingState } from '@/contexts/RecordingStateContext';
 import { CheckTranscriptDialog } from './CheckTranscriptDialog';
 import { RetranscribeDialog } from './RetranscribeDialog';
 import { useConfig } from '@/contexts/ConfigContext';
@@ -30,6 +34,8 @@ export function TranscriptButtonGroup({
   onRefetchTranscripts,
 }: TranscriptButtonGroupProps) {
   const { betaFeatures } = useConfig();
+  const router = useRouter();
+  const recording = useRecordingState();
   const [showRetranscribeDialog, setShowRetranscribeDialog] = useState(false);
   const [showCheck, setShowCheck] = useState(false);
   // Enhance needs the audio (spec F-TO-3)
@@ -71,6 +77,25 @@ export function TranscriptButtonGroup({
           <FolderOpen className="@[30rem]:mr-2" size={18} />
           <span className="hidden @[30rem]:inline">Recording</span>
         </Button>
+
+        {/* Continue recording onto this meeting (2026-12-01): only one recorded here */}
+        {meetingId && meetingFolderPath && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="px-2 @[30rem]:px-3"
+            onClick={() => {
+              continueRecording(meetingId, { navigate: (url) => router.push(url) }).catch((error) =>
+                toast.error('Could not continue the recording', { description: String(error) }),
+              );
+            }}
+            disabled={recording.isRecording}
+            title={recording.isRecording ? 'Another recording is running' : 'Record more onto this meeting'}
+          >
+            <Mic />
+            <span className="hidden @[30rem]:inline">Continue</span>
+          </Button>
+        )}
 
         {meetingId && (
           <Button

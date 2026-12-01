@@ -7,7 +7,9 @@ import { VirtualizedTranscriptView } from '@/components/VirtualizedTranscriptVie
 import { TranscriptButtonGroup } from './TranscriptButtonGroup';
 import { HideTranscriptButton } from './useSplitLayout';
 import { AudioStatus } from './AudioStatus';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import type { MeetingPart } from '@/lib/continueRecording';
 
 interface TranscriptPanelProps {
   transcripts: Transcript[];
@@ -52,6 +54,20 @@ export function TranscriptPanel({
   meetingFolderPath,
   onRefetchTranscripts,
 }: TranscriptPanelProps) {
+  // Continued parts, for the dividers (2026-12-01); refreshed with the transcript
+  const [parts, setParts] = useState<MeetingPart[]>([]);
+  const lineCount = transcripts.length + (segments?.length ?? 0);
+  useEffect(() => {
+    if (!meetingId) return;
+    let cancelled = false;
+    invoke<MeetingPart[]>('api_meeting_parts', { meetingId })
+      .then((found) => !cancelled && setParts(found ?? []))
+      .catch(() => !cancelled && setParts([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [meetingId, lineCount]);
+
   // Convert transcripts to segments if pagination is not used but we want virtualization
   const convertedSegments = useMemo(() => {
     if (usePagination && segments) {
@@ -93,6 +109,7 @@ export function TranscriptPanel({
         <MaybeEditable meetingId={isRecording ? undefined : meetingId} onChanged={onRefetchTranscripts}>
         <VirtualizedTranscriptView
           segments={convertedSegments}
+          parts={parts}
           isRecording={isRecording}
           isPaused={false}
           isProcessing={false}

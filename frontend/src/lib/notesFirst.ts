@@ -14,6 +14,9 @@ export interface KeyValueStore {
 export interface RecordTarget {
   id: string;
   title: string;
+  /** Continue recording: the recording is added to this finished meeting as a new part */
+  continue?: boolean;
+  kind?: string | null;
 }
 
 type Invoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
