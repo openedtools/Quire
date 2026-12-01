@@ -215,6 +215,13 @@ Status: asked for by the owner on 2026-12-01 with the desktop's Phase C2, the sa
 * A failed start never touches the meeting: only the new part's own file goes. The retention sweep leaves a meeting being continued alone.
 * Continue recording in the meeting's menu (recorded meetings only), "Continue 'name'" on Home for the most recent, the screen titled "Continuing 'name'", thoughts without the reminder, the summary or prompt made again, and a "Continued at 14:05" divider.
 
+## IK. Copy options
+
+Status: asked for by the owner on 2026-12-01 with the desktop's copy options (plan.md "Copy options", F-COPY-1): choose whether a copied transcript has timestamps, speaker names or just the words.
+
+* On a meeting's Transcript tab, Copy stays one tap and a small button beside it ("Choose what to copy") opens two choices, Timestamps and Speaker names, both on until turned off and kept between uses. With both off the copy is only the words, one line each; empty lines are never copied. The Summary and Notes tabs and Ask answers copy as before; there is no heading on the phone.
+* Tests: the transcript text with each choice alone and both off (unit), and the button, both choices and the remembered change (screen).
+
 ## Your checklist after I1 (needs your phone and a Mac)
 * Connect the iPhone to this Mac once, trust it, and sign in to Xcode with your Apple ID; I install the app. Open it, choose the `Quire` vault folder in iCloud Drive, read the disclosure, and check that your desktop meetings, folders and people appear, read-only.
 
