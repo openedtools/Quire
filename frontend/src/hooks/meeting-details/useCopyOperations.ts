@@ -4,7 +4,8 @@ import { BlockNoteSummaryViewRef } from '@/components/AISummary/BlockNoteSummary
 import { toast } from 'sonner';
 import { invoke as invokeTauri } from '@tauri-apps/api/core';
 import { hasVisibleSummaryContent } from '@/lib/summary-content';
-import { fetchSpeakerNames, speakerPrefix } from '@/lib/speakers';
+import { fetchSpeakerNames } from '@/lib/speakers';
+import { formatTranscriptForCopy, readCopyOptions } from '@/lib/copyOptions';
 
 interface UseCopyOperationsProps {
   meeting: any;
@@ -72,27 +73,18 @@ export function useCopyOperations({
 
     console.log(`✅ Copying ${allTranscripts.length} transcripts to clipboard`);
 
-    // Format timestamps as recording-relative [MM:SS] instead of wall-clock time
-    const formatTime = (seconds: number | undefined, fallbackTimestamp: string): string => {
-      if (seconds === undefined) {
-        // For old transcripts without audio_start_time, use wall-clock time
-        return fallbackTimestamp;
-      }
-      const totalSecs = Math.floor(seconds);
-      const mins = Math.floor(totalSecs / 60);
-      const secs = totalSecs % 60;
-      return `[${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}]`;
-    };
-
     const speakerNames = await fetchSpeakerNames(meeting.id);
 
-    const header = `# Transcript of the Meeting: ${meeting.id} - ${meetingTitle ?? meeting.title}\n\n`;
-    const date = `## Date: ${new Date(meeting.created_at).toLocaleDateString()}\n\n`;
-    const fullTranscript = allTranscripts
-      .map(t => `${formatTime(t.audio_start_time, t.timestamp)} ${speakerPrefix(t.speaker, speakerNames)}${t.text}  `)
-      .join('\n');
+    // What goes in the copy is the person's choice (timestamps, speaker names, heading), kept
+    // between uses; the default is the full transcript with time and speaker on every line
+    const text = formatTranscriptForCopy({
+      lines: allTranscripts.map((t) => ({ start: t.audio_start_time, fallback: t.timestamp, speaker: t.speaker, text: t.text })),
+      speakerNames,
+      options: readCopyOptions(),
+      meeting: { id: meeting.id, title: meetingTitle ?? meeting.title, date: new Date(meeting.created_at) },
+    });
 
-    await navigator.clipboard.writeText(header + date + fullTranscript);
+    await navigator.clipboard.writeText(text);
     toast.success("Transcript copied to clipboard");
   }, [meeting, meetingTitle, fetchAllTranscripts]);
 

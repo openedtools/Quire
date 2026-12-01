@@ -184,6 +184,10 @@ Status: accepted by the owner on 2026-12-01 with Phase C2 in `plan.md`.
 1. **F-CONT-1 (S)** A meeting recorded on this computer can be continued from its page or, for the most recent recording, from Home. The new part's lines follow the earlier ones on one timeline, marked by a divider with when the part was recorded, and its audio is joined to the meeting's (silence standing in for earlier audio already deleted). Thoughts stay thoughts; a transcript-only meeting stays transcript only.
 2. **F-CONT-2 (M)** Continuing never loses or changes what was there: the earlier lines, notes and names stay; the audio deadline counts from the latest stop under the meeting's own retention; the summary or prompt is made again only when automatic summaries are on.
 
+### 2.16 Copy options (F-COPY)
+Status: accepted by the owner on 2026-12-01 (asked for; recommended defaults).
+1. **F-COPY-1 (S)** When copying a transcript, the person chooses whether it has timestamps, speaker names and (desktop) the title and date heading, down to just the words, one line each. The choices are kept between uses, the default is the full transcript as before, and Copy notes + transcript follows the timestamp and speaker choices. Every choice is reachable from the keyboard and the control shows an example line.
+
 ### 2.10 Non-functional (NF)
 1. **NF-1 Offline by default.** With sync off and the cloud switch off, the only network traffic is a model download the user starts. A network inventory test lists every outbound call site with the setting that enables it, and fails when a call site is added without an entry.
 2. **NF-2 Accessibility.** WCAG 2.2 AA for contrast and keyboard use (F-UI-3, F-UI-8). Touch and click targets at least 24 by 24 px.
@@ -439,6 +443,7 @@ All checks are run in Stage 4 and their output is pasted into the pull request. 
 | AC-MAP-2 | Person page and map | UI tests in both themes against the mock core | The three sections show and link; This is me toggles; the map draws met and mentioned lines, a line lists its meetings from the keyboard, the filters and Hide me change what is drawn, the table lists the same links, a person opens their page |
 | AC-MAP-3 | Topics | Rust tests with a stand-in model and a UI test | Replies become at most five clean topics; the prompt is fenced; topics link meetings and people, follow the filter, go with a deleted meeting; renaming merges, the person's topics survive finding again, removing sticks; nothing is asked of the model until Find topics is pressed |
 | AC-CONT-1 | Continue recording | Rust tests (timeline, parts, transcript-only, a real FFmpeg join with and without earlier audio), unit tests and UI tests | Lines follow on one timeline with a part row; the joined audio is as long as both parts; only a meeting recorded here can be continued; the button, the divider and Home's Continue work |
+| AC-COPY-1 | Copy options | Unit tests and UI tests | The default copy is unchanged; each choice stands alone; with all off the copy is only the words; the choices persist; Copy notes + transcript follows them; the control works from the keyboard |
 | AC-NF-2 | Atomicity | Kill-the-process tests during a sweep and an export | No half-written note or sidecar; no meeting marked `deleted` whose files still exist |
 | AC-NF-3 | Portability | `cargo check --lib` and a grep | Builds on Linux with Windows-only code behind `cfg(windows)`; paths come from Tauri path APIs |
 | AC-PROC-1 | Build and test | `cargo test --lib`, `pnpm exec tsc --noEmit`, `pnpm lint`, UI tests | All green, output pasted |
@@ -504,6 +509,7 @@ Every requirement maps to at least one criterion. `scripts/check-traceability.mj
 | F-MAP-4 | AC-MAP-2, AC-HK-3 |
 | F-MAP-5 | AC-MAP-3 |
 | F-CONT-1, F-CONT-2 | AC-CONT-1 |
+| F-COPY-1 | AC-COPY-1 |
 | F-CON-1, F-CON-2, F-CON-3 | AC-CON-1 |
 | F-CON-4, F-CON-5 | AC-CON-2 |
 | F-CON-6 | AC-CON-3 |
@@ -735,3 +741,7 @@ With Phase G in `plan.md`:
 ## 20. Amendments for Continue recording (accepted 2026-12-01)
 
 * F-CONT-1 and F-CONT-2 (new section 2.15). Data: `meeting_parts` (migration `20261201000000_add_meeting_parts.sql`). No new network call site.
+
+## 21. Amendment: copy options (accepted 2026-12-01)
+
+* F-COPY-1 (new section 2.16). No new data stored on this computer beyond a remembered choice in the window's own settings; no network call.

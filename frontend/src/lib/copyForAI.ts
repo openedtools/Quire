@@ -5,6 +5,7 @@
  * Copying is the person's own action; nothing here sends anything anywhere.
  */
 import { speakerPrefix } from '@/lib/speakers';
+import { DEFAULT_COPY_OPTIONS, type CopyOptions } from '@/lib/copyOptions';
 
 export const COPY_FOR_AI_PROMPT = `Please write a clear summary of the meeting below. It has two parts: <my_notes>, the notes I took during the meeting, and <transcript>, an automatic transcript that may have mistakes and wrong speaker names.
 
@@ -52,18 +53,19 @@ function fence(text: string): string {
   return text.replace(/<\/(my_notes|transcript)>/gi, '</ $1>');
 }
 
-export function buildCopyForAI({ title, date, notes, lines, speakerNames }: CopyForAIInput): string {
+export function buildCopyForAI({ title, date, notes, lines, speakerNames }: CopyForAIInput, options: CopyOptions = DEFAULT_COPY_OPTIONS): string {
   const speakers: string[] = [];
   for (const line of lines) {
-    if (!line.speaker) continue;
+    if (!options.speakers || !line.speaker) continue;
     const name = speakerPrefix(line.speaker, speakerNames).replace(/: $/, '');
     if (!speakers.includes(name)) speakers.push(name);
   }
   const transcript = lines
     .filter((line) => line.text.trim())
     .map((line) => {
-      const time = line.start == null ? '' : `${formatClock(line.start)} `;
-      return `${time}${speakerPrefix(line.speaker, speakerNames)}${fence(line.text.trim())}`;
+      const time = !options.timestamps || line.start == null ? '' : `${formatClock(line.start)} `;
+      const who = options.speakers ? speakerPrefix(line.speaker, speakerNames) : '';
+      return `${time}${who}${fence(line.text.trim())}`;
     })
     .join('\n');
   const myNotes = notes?.trim() ? fence(notes.trim()) : '(No notes were taken.)';

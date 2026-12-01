@@ -10,6 +10,7 @@ import { continueRecording } from '@/lib/continueRecording';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
 import { CheckTranscriptDialog } from './CheckTranscriptDialog';
 import { RetranscribeDialog } from './RetranscribeDialog';
+import { CopyOptionsMenu } from './CopyOptionsMenu';
 import { useConfig } from '@/contexts/ConfigContext';
 import { SpeakersMenu } from '@/components/Speakers/SpeakersMenu';
 import { useNoAudioReason } from '@/hooks/useNoAudioReason';
@@ -67,6 +68,8 @@ export function TranscriptButtonGroup({
           <Copy />
           <span className="hidden @[30rem]:inline">Copy</span>
         </Button>
+
+        <CopyOptionsMenu />
 
         <Button
           size="sm"
