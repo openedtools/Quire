@@ -66,8 +66,12 @@ env -u RUSTFLAGS -u CXXFLAGS QUIRE_WIN_TARGET_DIR="$WIN_TARGET_DIR" frontend/scr
 out="$HOME/Developer/cargo-target/release/$tag"
 rm -rf "$out"
 mkdir -p "$out"
-cp "$(ls "$MAC_TARGET_DIR"/release/bundle/dmg/*.dmg)" "$out/$mac_name"
-cp "$(ls "$WIN_TARGET_DIR"/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe)" "$out/$win_name"
+# The installers of this version only: older builds can be left in the same folders
+mac_built="$(ls "$MAC_TARGET_DIR"/release/bundle/dmg/Quire_"$version"_*.dmg 2>/dev/null | head -1)"
+win_built="$(ls "$WIN_TARGET_DIR"/x86_64-pc-windows-msvc/release/bundle/nsis/Quire_"$version"_*-setup.exe 2>/dev/null | head -1)"
+[ -n "$mac_built" ] && [ -n "$win_built" ] || { echo "No Quire $version installer found in the build folders (Mac: '$mac_built', Windows: '$win_built')." >&2; exit 1; }
+cp "$mac_built" "$out/$mac_name"
+cp "$win_built" "$out/$win_name"
 # The fixed-name copies the "latest" links point at
 cp "$out/$mac_name" "$out/Quire-mac-arm64.dmg"
 cp "$out/$win_name" "$out/Quire-windows-x64-setup.exe"
