@@ -16,6 +16,8 @@
     { id: 'f1', name: 'Planning', meeting_count: 2 },
     { id: 'f2', name: 'People', meeting_count: 1 },
   ];
+  // The person marked as yourself on the people map (Phase G)
+  let me = null;
   const people = [
     { id: 'p1', name: 'Alex Morgan', meeting_count: 3, last_meeting_at: now },
     { id: 'p2', name: 'Sam Lee', meeting_count: 2, last_meeting_at: now },
@@ -147,6 +149,43 @@
     },
     api_list_people: () => people,
     api_get_person: ({ personId }) => ({ person: { id: personId, name: people.find((p) => p.id === personId)?.name ?? 'Alex Morgan', created_at: now, updated_at: now, notes: 'Runs the planning group.' }, meetings: meetings.slice(0, 3).map((m) => ({ meeting_id: m.id, title: m.title, created_at: now, folder_id: m.folder_id, line_count: 4, first_line_start: 0 })), voice_meetings: 2 }),
+    // The people map (Phase G): Alex and Sam met in two meetings, Alex and Jordan in one, and
+    // Sam mentioned Riley, who was not there
+    api_set_me: ({ personId }) => { me = personId ?? null; return null; },
+    api_person_links: ({ personId }) => (personId === 'p1' ? {
+      meets_with: [
+        { person_id: 'p2', name: 'Sam Lee', meetings: 2, last_met: now },
+        { person_id: 'p3', name: 'Jordan Patel', meetings: 1, last_met: now },
+      ],
+      committed_to: [
+        { meeting_id: 'meeting-1', meeting_title: 'Weekly planning', meeting_created_at: now, task: 'Book the venue for the March workshop', due: 'Friday', time: '00:28', owner: 'Alex' },
+      ],
+      mentioned_in: [
+        { meeting_id: 'meeting-4', meeting_title: 'One to one', meeting_created_at: now, transcript_id: 't-m1', text: 'Alex has the final numbers, so check with Alex first.', audio_start_time: 42, speaker_id: 'p3', speaker_name: 'Jordan Patel' },
+      ],
+      ambiguous_mentions: 1,
+    } : { meets_with: [], committed_to: [], mentioned_in: [], ambiguous_mentions: 0 }),
+    api_people_map: ({ filter } = {}) => {
+      const all = [
+        { id: 'p1', name: 'Alex Morgan', meetings: 3, is_me: me === 'p1' },
+        { id: 'p2', name: 'Sam Lee', meetings: 2, is_me: me === 'p2' },
+        { id: 'p3', name: 'Jordan Patel', meetings: 1, is_me: false },
+        { id: 'p4', name: 'Riley Chen', meetings: 0, is_me: false },
+      ];
+      const min = Math.max(1, filter?.min_shared ?? 1);
+      let links = [
+        { a: 'p1', b: 'p2', kind: 'met', meeting_ids: ['meeting-1', 'meeting-2'] },
+        { a: 'p1', b: 'p3', kind: 'met', meeting_ids: ['meeting-4'] },
+        { a: 'p2', b: 'p4', kind: 'mentioned', meeting_ids: ['meeting-2'] },
+      ].filter((l) => l.kind !== 'met' || l.meeting_ids.length >= min);
+      if (filter?.include_mentions === false) links = links.filter((l) => l.kind === 'met');
+      const used = new Set(links.flatMap((l) => l.meeting_ids));
+      return {
+        people: all, links,
+        meetings: meetings.filter((m) => used.has(m.id)).map(({ id, title, created_at, folder_id }) => ({ id, title, created_at, folder_id })),
+        meetings_in_range: 4, meetings_without_names: 1, ambiguous_mentions: 1,
+      };
+    },
     api_get_person_lines: () => transcripts.slice(0, 3).map((t) => ({ transcript_id: t.id, meeting_id: 'meeting-1', meeting_title: 'Weekly planning', meeting_created_at: now, text: t.text, audio_start_time: t.audio_start_time })),
     api_get_model_config: () => ({ provider: 'builtin-ai', model: 'qwen3.5:4b', whisperModel: 'large-v3', apiKey: null, ollamaEndpoint: null }),
     api_get_transcript_config: () => ({ provider: 'parakeet', model: 'parakeet-tdt-0.6b-v3-int8', apiKey: null }),

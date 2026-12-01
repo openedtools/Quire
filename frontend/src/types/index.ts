@@ -166,6 +166,82 @@ export interface Person {
   created_at: string;
   updated_at: string;
   notes: string | null;
+  /** This person is yourself (Phase G): the map can hide you */
+  is_me?: boolean;
+}
+
+/** The people map (Phase G): who met whom and who mentioned whom, computed on this computer. */
+export interface MapFilter {
+  from?: string | null;
+  to?: string | null;
+  folder_id?: string | null;
+  min_shared?: number | null;
+  include_mentions?: boolean | null;
+}
+
+export interface MapMeeting {
+  id: string;
+  title: string;
+  created_at: string;
+  folder_id: string | null;
+}
+
+export interface MapPerson {
+  id: string;
+  name: string;
+  meetings: number;
+  is_me: boolean;
+}
+
+export interface MapLink {
+  a: string;
+  b: string;
+  kind: 'met' | 'mentioned';
+  meeting_ids: string[];
+}
+
+export interface PeopleMap {
+  people: MapPerson[];
+  links: MapLink[];
+  meetings: MapMeeting[];
+  meetings_in_range: number;
+  meetings_without_names: number;
+  ambiguous_mentions: number;
+}
+
+export interface MeetsWith {
+  person_id: string;
+  name: string;
+  meetings: number;
+  last_met: string;
+}
+
+export interface Commitment {
+  meeting_id: string;
+  meeting_title: string;
+  meeting_created_at: string;
+  task: string;
+  due: string | null;
+  time: string | null;
+  owner: string;
+}
+
+export interface Mention {
+  meeting_id: string;
+  meeting_title: string;
+  meeting_created_at: string;
+  transcript_id: string;
+  text: string;
+  audio_start_time: number | null;
+  speaker_id: string | null;
+  speaker_name: string | null;
+}
+
+export interface PersonLinks {
+  meets_with: MeetsWith[];
+  committed_to: Commitment[];
+  mentioned_in: Mention[];
+  ambiguous_mentions: number;
 }
 
 export interface PersonSummary {

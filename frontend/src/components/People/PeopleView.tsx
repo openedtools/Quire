@@ -4,13 +4,14 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
-import { AudioLines, Check, Merge, Pencil, Search, Trash2, User, Users, X } from 'lucide-react';
+import { AudioLines, Check, Merge, Pencil, Search, Trash2, User, UserCheck, Users, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import type { Person, PersonDetail, PersonLine, PersonSummary } from '@/types';
+import { PersonLinksSections } from './PersonLinksSections';
 
 const LINE_LIMIT = 100;
 
@@ -221,6 +222,17 @@ function PersonPanel({
     };
   }, [personId, debouncedLineQuery]);
 
+  const toggleMe = async () => {
+    if (!detail) return;
+    const me = !detail.person.is_me;
+    try {
+      await invoke('api_set_me', { personId: me ? personId : null });
+      setDetail({ ...detail, person: { ...detail.person, is_me: me } });
+    } catch (error) {
+      toast.error('Could not save', { description: String(error) });
+    }
+  };
+
   const openMeeting = (meetingId: string, title: string) => {
     setCurrentMeeting({ id: meetingId, title });
     router.push(`/meeting-details?id=${meetingId}`);
@@ -329,6 +341,18 @@ function PersonPanel({
           </p>
         </div>
         <div className="flex items-center gap-1 flex-shrink-0">
+          <button
+            onClick={() => void toggleMe()}
+            aria-pressed={!!person.is_me}
+            className={cn(
+              'px-2 py-1.5 rounded-md text-xs font-medium inline-flex items-center gap-1 hover:bg-accent-tint',
+              person.is_me ? 'text-accent-strong bg-accent-tint' : 'text-ink-muted hover:text-accent-strong',
+            )}
+            title={person.is_me ? 'This is you. The people map can hide you.' : 'Mark this person as yourself, so the people map can hide you'}
+          >
+            <UserCheck className="w-4 h-4" aria-hidden="true" />
+            This is me
+          </button>
           <button
             onClick={() => {
               setNameDraft(person.name);
@@ -460,6 +484,9 @@ function PersonPanel({
           </ul>
         )}
       </section>
+
+      {/* Who they meet with, what they committed to, where they were mentioned (Phase G) */}
+      <PersonLinksSections personId={personId} name={person.name} onOpenPerson={onSelect} onOpenMeeting={openMeeting} />
 
       {/* What they said */}
       <section className="bg-paper border border-line rounded-lg p-4">
