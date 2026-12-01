@@ -708,7 +708,7 @@ Status: approved by the owner on 2026-11-30 at the plan gate, PQ1 to PQ3 as reco
 
 ## Phase G. The people map: who meets with whom, what each person committed to, shared topics
 
-Status: draft for the plan gate, 2026-11-30. Asked for by the owner after trying the Phase Q build ("a network map from the people, for cross correlation in meetings"). Desktop only in this phase. Branch `enhance/quire-people-map`. Same rules: tests first, one commit per item, independent review, made-up fixtures only (no real names anywhere in tests, screenshots or the repository).
+Status: PG1, PG3, PG4 and PG5 chosen by the owner on 2026-11-30, all as recommended; PG2 and PG6 as recommended; waiting for the go-ahead to build. Asked for by the owner after trying the Phase Q build ("a network map from the people, for cross correlation in meetings"). Desktop only in this phase. Branch `enhance/quire-people-map`. Same rules: tests first, one commit per item, independent review, made-up fixtures only (no real names anywhere in tests, screenshots or the repository).
 
 ### What the research found (shapes the plan)
 * Most of the data already exists. `people` is the directory and `meeting_speakers` links each meeting's speaker slots to a person, so "who was in which meeting" is one query. The People page (`components/People/PeopleView.tsx`) already shows a person's notes, voice memory, meetings and a search of what they said. It does not show who they meet with, what they committed to, or what they talk about.
