@@ -20,7 +20,11 @@ targets:
   Quire:
     type: application
     platform: iOS
-    sources: [Quire]
+    sources:
+      - Quire
+      # The desktop's dated cloud price file, one file for both apps (plan IQ)
+      - path: ../frontend/src/config/cloud-prices.json
+        buildPhase: resources
     dependencies:
       - package: VaultKit
         product: VaultKit

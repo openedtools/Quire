@@ -35,13 +35,16 @@ final class AccessibilityUITests: XCTestCase {
     /// Every button, switch, slider and text field has a label a person would say, on the whole
     /// screen: checked, then scrolled and checked again until the bottom
     @MainActor private func checkLabels(_ app: XCUIApplication, _ screen: String) {
+        var scrolled = 0
         for _ in 0..<6 {
             checkVisibleLabels(app, screen)
             let before = app.debugDescription.count
             app.swipeUp()
+            scrolled += 1
             if app.debugDescription.count == before { break }
         }
-        for _ in 0..<6 { app.swipeDown() }
+        // Back to the top, no further: one swipe too many closes a sheet
+        for _ in 0..<scrolled { app.swipeDown() }
     }
 
     @MainActor private func checkVisibleLabels(_ app: XCUIApplication, _ screen: String) {

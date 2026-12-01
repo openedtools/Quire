@@ -55,6 +55,15 @@ private func body(_ request: URLRequest) throws -> [String: Any] {
     let refusal = #"{"content":[],"stop_reason":"refusal"}"#
     #expect(throws: TextModelError.refused) { try cloudAnswer(.claude, status: 200, data: Data(refusal.utf8)) }
     #expect(throws: TextModelError.emptyAnswer) { try cloudAnswer(.gemini, status: 200, data: Data("not json".utf8)) }
+    let openAIRefusal = #"{"choices":[{"message":{"content":null,"refusal":"I can't help with that."},"finish_reason":"stop"}]}"#
+    #expect(throws: TextModelError.refused) { try cloudAnswer(.openai, status: 200, data: Data(openAIRefusal.utf8)) }
+}
+
+@Test func answersCutShortAreNeverTakenAsWhole() {
+    let cut = #"{"choices":[{"message":{"content":"Half a summ"},"finish_reason":"length"}]}"#
+    #expect(throws: TextModelError.tooLong) { try cloudAnswer(.gemini, status: 200, data: Data(cut.utf8)) }
+    let claudeCut = #"{"content":[{"type":"text","text":"Half"}],"stop_reason":"max_tokens"}"#
+    #expect(throws: TextModelError.tooLong) { try cloudAnswer(.claude, status: 200, data: Data(claudeCut.utf8)) }
 }
 
 @Test func errorsReadInPlainWords() {
@@ -65,7 +74,11 @@ private func body(_ request: URLRequest) throws -> [String: Any] {
     #expect(problem(.claude, 429)?.isUnavailable(containing: "no credit left") == true)
     #expect(problem(.gemini, 503) == .unavailable("Google is not responding right now. Try again in a little while."))
     // Gemini's compatible endpoint sends its error as a list
-    #expect(problem(.gemini, 400, #"[{"error":{"message":"x"}}]"#)?.isUnavailable(containing: "(400)") == true)
+    #expect(problem(.gemini, 400, #"[{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT"}}]"#)
+        == .unavailable("Google did not accept the key. Check it in Settings, Summaries and Ask."))
+    #expect(problem(.gemini, 404, #"[{"error":{"message":"models/x is not found"}}]"#)
+        == .unavailable("Google returned an error (404): models/x is not found."))
+    #expect(problem(.gemini, 400, #"[{"error":{"message":"The input token count exceeds the maximum number of tokens allowed"}}]"#) == .tooLong)
     #expect(problem(.openai, 400, #"{"error":{"message":"This model's maximum context length is 400000 tokens."}}"#) == .tooLong)
     #expect(problem(.claude, 400, #"{"error":{"type":"invalid_request_error","message":"prompt is too long: 250000 tokens"}}"#) == .tooLong)
     #expect(problem(.openai, 404, #"{"error":{"message":"The model does not exist"}}"#)

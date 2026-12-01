@@ -79,16 +79,24 @@ public func cloudRequest(_ provider: CloudProvider, model: String, key: String, 
 
 /// The answer's text from a provider's reply, or the error in the app's terms.
 public func cloudAnswer(_ provider: CloudProvider, status: Int, data: Data) throws -> String {
-    let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    let parsed = try? JSONSerialization.jsonObject(with: data)
+    // Gemini's compatible endpoint sends an error as a list holding one object
+    let json = parsed as? [String: Any] ?? (parsed as? [[String: Any]])?.first
     guard (200..<300).contains(status) else { throw cloudError(provider, status: status, json: json) }
     let text: String
     switch provider {
     case .gemini, .openai:
         guard let choice = (json?["choices"] as? [[String: Any]])?.first else { throw TextModelError.emptyAnswer }
-        if choice["finish_reason"] as? String == "content_filter" { throw TextModelError.refused }
-        text = (choice["message"] as? [String: Any])?["content"] as? String ?? ""
+        let message = choice["message"] as? [String: Any]
+        if choice["finish_reason"] as? String == "content_filter" || (message?["refusal"] as? String).map({ !$0.isEmpty }) == true {
+            throw TextModelError.refused
+        }
+        // An answer cut off at the length limit is never saved as if it were whole
+        if choice["finish_reason"] as? String == "length" { throw TextModelError.tooLong }
+        text = message?["content"] as? String ?? ""
     case .claude:
         if json?["stop_reason"] as? String == "refusal" { throw TextModelError.refused }
+        if json?["stop_reason"] as? String == "max_tokens" { throw TextModelError.tooLong }
         let blocks = json?["content"] as? [[String: Any]] ?? []
         text = blocks.filter { $0["type"] as? String == "text" }.compactMap { $0["text"] as? String }.joined()
     }
@@ -97,8 +105,7 @@ public func cloudAnswer(_ provider: CloudProvider, status: Int, data: Data) thro
 }
 
 private func cloudError(_ provider: CloudProvider, status: Int, json: [String: Any]?) -> TextModelError {
-    let error = json?["error"]
-    let message = ((error as? [String: Any])?["message"] as? String ?? (error as? [[String: Any]])?.first?["message"] as? String ?? "")
+    let message = (json?["error"] as? [String: Any])?["message"] as? String ?? ""
     let lower = message.lowercased()
     if status == 400 || status == 413,
        ["context length", "context window", "too long", "too many tokens", "maximum context", "exceeds the maximum"].contains(where: lower.contains) {
@@ -106,7 +113,7 @@ private func cloudError(_ provider: CloudProvider, status: Int, json: [String: A
     }
     let company = provider.company
     switch status {
-    case 401, 403:
+    case 401, 403, 400 where lower.contains("api key"):
         return .unavailable("\(company) did not accept the key. Check it in Settings, Summaries and Ask.")
     case 402, 429:
         return .unavailable("\(company) refused the request: too many requests, or the account has no credit left. Try again later, or check your plan with \(company).")

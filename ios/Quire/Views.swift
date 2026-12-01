@@ -489,6 +489,9 @@ func subtitle(_ note: Note) -> String {
 }
 
 struct MeetingView: View {
+    // Observed so the model's name and reasons follow a change in Settings
+    @AppStorage(cloudAllowedKey) private var cloudOn = false
+    @AppStorage(summaryEngineKey) private var engine = appleEngine
     @Environment(VaultStore.self) private var vault
     @Environment(Housekeeper.self) private var housekeeper
     @Environment(Assistant.self) private var assistant
@@ -585,7 +588,7 @@ struct MeetingView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button("Suggest a name", systemImage: "character.cursor.ibeam") { suggestName() }
-                            .disabled(suggesting || AppleModel.unavailableReason != nil)
+                            .disabled(suggesting || assistUnavailableReason() != nil)
                         if vault.rootURL != nil {
                             // Into a folder (plan PN2)
                             Menu("Move to folder", systemImage: "folder") {
@@ -654,7 +657,8 @@ struct MeetingView: View {
             case .summarizing?:
                 HStack {
                     ProgressView()
-                    Text(isThoughts(current.note) ? "Making the prompt on this iPhone" : "Making the summary on this iPhone").font(.footnote).foregroundStyle(Theme.inkMuted)
+                    Text((isThoughts(current.note) ? "Making the prompt " : "Making the summary ")
+                         + (activeProvider().map { "with \($0.company)" } ?? "on this iPhone")).font(.footnote).foregroundStyle(Theme.inkMuted)
                     Spacer()
                     Button("Stop") { assistant.cancel(current.id) }
                 }
@@ -748,7 +752,6 @@ struct PeopleView: View {
 struct SettingsView: View {
     @Environment(VaultStore.self) private var vault
     @AppStorage("audioRetention") private var retention = Retention.standard.rawValue
-    @AppStorage("summarizeWhenRecordingEnds") private var autoSummary = true
     @AppStorage(autoNameKey) private var autoName = true
     @AppStorage(titleFormatKey) private var nameFormat = defaultTitleFormat
     @Environment(\.dismiss) private var dismiss
@@ -789,14 +792,8 @@ struct SettingsView: View {
                 Section("Recording") {
                     NavigationLink("Telling people you're recording") { ConsentGuideView() }
                 }
-                Section {
-                    Toggle("Summarize when a recording ends", isOn: $autoSummary).tint(Theme.accentStrong)
-                } header: {
-                    Text("Summaries and Ask")
-                } footer: {
-                    // A reason it cannot run is a warning, so it is never folded away
-                    Text(AppleModel.unavailableReason ?? "Made by Apple's model on this iPhone; nothing is sent anywhere.")
-                }
+                CloudSwitchSection()
+                SummaryModelSection()
                 Section {
                     Toggle("Name meetings automatically", isOn: $autoName).tint(Theme.accentStrong)
                     TextField("Name format", text: $nameFormat)
@@ -810,10 +807,10 @@ struct SettingsView: View {
                 } header: {
                     Text("Meeting names")
                 } footer: {
-                    Text("Apple's model names a recording when it ends.")
+                    Text("The model chosen under Summaries and Ask names a recording when it ends.")
                 }
                 Section("This version") {
-                    Text("The app's only network request is the transcription model download you start.").foregroundStyle(Theme.inkMuted)
+                    Text("The app's network requests: the transcription model download you start, and, only with cloud services on, summaries, answers and names from the provider you chose.").foregroundStyle(Theme.inkMuted)
                 }
             }
             .navigationTitle("Settings")
