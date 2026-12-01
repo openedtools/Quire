@@ -22,17 +22,9 @@ pub struct CleanedLlmMarkdown {
 pub fn clean_llm_markdown_detailed(raw: &str) -> CleanedLlmMarkdown {
     let visible = THINK_ENVELOPE_REGEX.replace_all(raw, "");
     let reasoning_stripped = visible.as_ref() != raw;
-    let trimmed = visible.trim();
-    const PREFIXES: &[&str] = &["```markdown\n", "```\n", "```markdown\r\n", "```\r\n"];
-    const SUFFIX: &str = "```";
-    let markdown = PREFIXES
-        .iter()
-        .find_map(|prefix| {
-            (trimmed.starts_with(prefix) && trimmed.ends_with(SUFFIX))
-                .then(|| trimmed[prefix.len()..trimmed.len() - SUFFIX.len()].trim())
-        })
-        .unwrap_or(trimmed)
-        .to_string();
+    // A lead-in ("Here are your notes:") can sit before a fenced report, so the fence is
+    // removed again once the lead-in is gone
+    let markdown = strip_fence(&strip_chatter(strip_fence(visible.trim()))).to_string();
 
     if THINK_MARKER_REGEX.is_match(&markdown) {
         // log-ok: lengths only
@@ -47,6 +39,72 @@ pub fn clean_llm_markdown_detailed(raw: &str) -> CleanedLlmMarkdown {
         markdown,
         reasoning_stripped,
     }
+}
+
+/// The report without a code fence around all of it.
+fn strip_fence(text: &str) -> &str {
+    const PREFIXES: &[&str] = &["```markdown\n", "```md\n", "```\n", "```markdown\r\n", "```md\r\n", "```\r\n"];
+    const SUFFIX: &str = "```";
+    let trimmed = text.trim();
+    PREFIXES
+        .iter()
+        .find_map(|prefix| {
+            (trimmed.starts_with(prefix) && trimmed.ends_with(SUFFIX) && trimmed.len() >= prefix.len() + SUFFIX.len())
+                .then(|| trimmed[prefix.len()..trimmed.len() - SUFFIX.len()].trim())
+        })
+        .unwrap_or(trimmed)
+}
+
+/// Words a model opens with before the report itself ("Here are your notes:", "Sure!").
+const LEAD_INS: &[&str] = &[
+    "here is", "here are", "here's", "sure", "certainly", "of course", "absolutely", "okay", "ok,", "ok.",
+    "below is", "below are", "great", "alright", "the following",
+];
+/// Words a model closes with after the report ("Let me know if you need anything else.").
+const SIGN_OFFS: &[&str] = &[
+    "let me know", "i hope this", "hope this helps", "feel free", "if you'd like", "if you would like",
+    "would you like", "is there anything else", "i can also",
+];
+
+fn is_lead_in(line: &str) -> bool {
+    let lower = line.trim().trim_start_matches(['*', '_']).to_lowercase();
+    LEAD_INS.iter().any(|w| lower.starts_with(w))
+        || (lower.ends_with(':') && !lower.starts_with(['-', '|', '#', '>']) && lower.chars().count() <= 120)
+}
+
+fn is_sign_off(line: &str) -> bool {
+    let lower = line.trim().trim_start_matches(['*', '_']).to_lowercase();
+    SIGN_OFFS.iter().any(|w| lower.starts_with(w))
+}
+
+/// Removes a short lead-in before the report's first heading and a closing remark after it
+/// (the owner's report: summaries began "Here are your notes:"). Only lines phrased like a
+/// lead-in or sign-off go, and only next to a heading, so meeting content is never dropped.
+fn strip_chatter(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut start = 0;
+    if let Some(heading) = lines.iter().position(|l| l.trim_start().starts_with('#') || l.trim_start().starts_with("```")) {
+        let before: Vec<&str> = lines[..heading].iter().copied().filter(|l| !l.trim().is_empty()).collect();
+        if !before.is_empty() && before.len() <= 2 && before.iter().all(|l| is_lead_in(l)) {
+            start = heading;
+        }
+    }
+    let mut end = lines.len();
+    // One closing paragraph of at most two lines, after a blank line
+    let tail: Vec<usize> = (start..lines.len()).rev().take_while(|&i| !lines[i].trim().is_empty()).collect();
+    if !tail.is_empty()
+        && tail.len() <= 2
+        && tail.last().is_some_and(|&first| first > start && lines[first - 1].trim().is_empty())
+        && is_sign_off(lines[*tail.last().unwrap()])
+    {
+        end = *tail.last().unwrap();
+    }
+    if start == 0 && end == lines.len() {
+        // Nothing removed: the text stays exactly as it was, line endings included
+        return text.to_string();
+    }
+    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    lines[start..end].join(newline).trim().to_string()
 }
 
 pub(crate) fn contains_reasoning_marker(markdown: &str) -> bool {
@@ -951,6 +1009,36 @@ mod tests {
     fn underscore_locale_variant_returns_none() {
         // OS locale APIs (notably macOS) may emit "en_GB" with underscore.
         assert_eq!(resolve_cached_english(Some("body"), Some("en_GB")), None);
+    }
+
+    #[test]
+    fn cleaner_drops_a_lead_in_before_the_report() {
+        let report = "# Pond benches\n\n## Summary\nTwo benches.";
+        for raw in [
+            "Here are your notes:\n\n# Pond benches\n\n## Summary\nTwo benches.",
+            "Sure! Here is the summary of the meeting.\n# Pond benches\n\n## Summary\nTwo benches.",
+            "**Here are your meeting notes:**\n\n# Pond benches\n\n## Summary\nTwo benches.",
+            "Here are your notes:\n```markdown\n# Pond benches\n\n## Summary\nTwo benches.\n```",
+            "# Pond benches\n\n## Summary\nTwo benches.\n\nLet me know if you would like any changes.",
+            "Certainly.\n\n# Pond benches\n\n## Summary\nTwo benches.\n\nI hope this helps!",
+        ] {
+            assert_eq!(clean_llm_markdown_detailed(raw).markdown, report, "{raw:?}");
+        }
+    }
+
+    #[test]
+    fn cleaner_keeps_content_that_is_not_a_lead_in() {
+        // Real prose before a heading, a closing line with no blank line before it, and a
+        // report with no heading all stay as they are
+        for raw in [
+            "The committee met at the pond.\n# Pond benches\nTwo benches.",
+            "# Pond benches\n- Sam will let me know the price.",
+            "Here are the action items from the club: Sam orders benches.",
+            "# Pond benches\n\n## Notes\nFeel free to sit on the new benches, Sam said.\nThey arrive Friday.\nThe gate is fixed.",
+            "Three people asked for:\nMore benches\nA new tap\n# Next steps\nOrder them.",
+        ] {
+            assert_eq!(clean_llm_markdown_detailed(raw).markdown, raw.trim(), "{raw:?}");
+        }
     }
 
     #[test]
