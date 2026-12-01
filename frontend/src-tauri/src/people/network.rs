@@ -805,7 +805,7 @@ mod tests {
         let people: Vec<(String, String)> = (0..3000).map(|i| (format!("p{i}"), format!("Person{i} Surname{i}"))).collect();
         let started = std::time::Instant::now();
         let f = NameFinder::new(&people);
-        let line = "Then Person1234 Surname1234 said the budget — “fine” — was agreed with Person77.";
+        let line = "Then Person1234 Surname1234 said the budget \u{2014} “fine” \u{2014} was agreed with Person77.";
         for _ in 0..2000 {
             assert_eq!(f.find(line).len(), 2);
         }
