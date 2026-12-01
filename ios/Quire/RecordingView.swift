@@ -109,7 +109,15 @@ struct RecordingView: View {
             }
         }
         .padding(20)
-        .background(alignment: .bottom) { RecordingHills().ignoresSafeArea() }
+        // The hills sit on the screen's real bottom edge, under the home bar, not above it: the
+        // container reaches past the safe area, then puts the fixed-height hills at its foot
+        .background {
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                RecordingHills()
+            }
+            .ignoresSafeArea(edges: .bottom)
+        }
         .background(Theme.paper.ignoresSafeArea())
         .overlay(alignment: .bottom) {
             if showReminder { ConsentReminder(shown: $showReminder).padding(.bottom, 12) }
