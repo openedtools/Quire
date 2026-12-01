@@ -150,6 +150,29 @@ The owner is away from this Mac for two weeks, so the phone checks for I2 to I4 
 * **Then, from this Mac:** the key file is moved out of iCloud Drive into private storage, the script uploads, and the owner installs from the TestFlight app and runs the I2 to I4 checklists on the phone.
 * Internal testing needs no Apple review. External testers (anyone outside the developer account) would need a short review and a privacy policy page, and are not planned.
 
+## IQ. Cloud summaries and Ask on the phone
+
+Status: asked for and approved by the owner on 2026-11-30 ("Cloud summaries", with the account steps for TestFlight), after desktop Phase Q. Covers F-IOS-AI-4, F-IOS-PRIV-4 and 5, AC-IOS-11. Branch `enhance/quire-ios-cloud`. Same rules: tests first, one commit per work package, independent review. Soniox, live words and line editing on the phone were offered and not chosen this round.
+
+### What the research found
+* Apple's on-device model has a 4,096-token window, so an hour-long meeting needs many calls and a few minutes; the owner finds the local models too slow on the desktop for the same reason.
+* The phone already reaches its model through one small interface (`TextModel` in RecordingKit), used by summaries, Ask, names and "Make it a prompt", so a cloud model plugs in without changing those.
+* The desktop's cloud providers (Phase C and Q) are OpenAI, Anthropic and Google; it sends the whole transcript in one call to them, with the same instructions as for local models. Its dated price file `frontend/src/config/cloud-prices.json` gives the cost guide.
+* The spec already allows this: F-IOS-PRIV-4 puts a cloud provider behind the same "Allow sending data to cloud services" switch, off by default, and F-IOS-PRIV-5 keeps keys in the Keychain.
+
+### Decisions (taken as recommended)
+* **PIQ1. Providers.** Gemini, OpenAI and Claude, with the desktop's models and prices; Apple's model stays the default and the choice when the switch is off.
+* **PIQ2. The switch.** A "Cloud services" section in Settings, off by default, with the desktop's confirmation wording; turning it off sends nothing more at once.
+* **PIQ3. Keys.** In the iOS Keychain, on this iPhone only (not synced to iCloud Keychain), never shown again, never in the vault or the settings file.
+* **PIQ4. Cost guide.** The desktop's price file is built into the app (one file for both), each model shows its cost for an hour-long meeting, the cheapest is marked, the date the prices were checked is shown, and Gemini's free-tier caveat is shown.
+* **PIQ5. What is sent.** Exactly what Apple's model gets: the transcript (whole, in one call where it fits), your notes and the question, with the desktop's instructions. Nothing else, and only to the provider you chose.
+
+### Order of work
+* **IQ1** RecordingKit: the request for each provider, reading the answer and its errors in plain words, the cost guide, all tested without a network; **IQ2** the app: the switch, the Keychain, the choice in Settings, every summary, answer and name going through the chosen model; **IQ3** UI test with a stand-in provider (debug builds only), the network test, review; then a TestFlight build.
+
+### Your checklist after IQ (on your phone, through TestFlight)
+* In Settings, turn on cloud services, choose Gemini, paste a key from Google AI Studio, record a short made-up talk, and check the summary arrives in seconds; ask a question and tap its time; turn cloud services off and check Apple's model is used again.
+
 ## Your checklist after I1 (needs your phone and a Mac)
 * Connect the iPhone to this Mac once, trust it, and sign in to Xcode with your Apple ID; I install the app. Open it, choose the `Quire` vault folder in iCloud Drive, read the disclosure, and check that your desktop meetings, folders and people appear, read-only.
 

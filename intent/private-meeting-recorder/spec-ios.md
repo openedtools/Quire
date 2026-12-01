@@ -28,6 +28,7 @@ Out (v1, from intent.md): Android, phone call audio (iOS does not allow it), a s
 1. **F-IOS-AI-1 (M)** A summary after the meeting, made on the device.
 2. **F-IOS-AI-2 (M)** Ask a question during or after a meeting and get an answer from the transcript so far, citing times.
 3. **F-IOS-AI-3 (M)** The model choice follows plan decision PI4.
+4. **F-IOS-AI-4 (S)** Summaries and Ask can use a cloud model (Gemini, OpenAI or Claude) instead, behind the cloud switch (F-IOS-PRIV-4), with the key in the Keychain (F-IOS-PRIV-5) and a cost for an hour-long meeting shown for each model (plan IQ).
 
 ### 1.4 The vault (F-IOS-VAULT)
 1. **F-IOS-VAULT-1 (M)** The person picks the vault folder in iCloud Drive (the one the desktop writes); the app keeps access with a security-scoped bookmark. Nothing is written until they confirm, with the same iCloud disclosure as the desktop (F-SYNC-2).
@@ -58,3 +59,4 @@ Out (v1, from intent.md): Android, phone call audio (iOS does not allow it), a s
 | AC-IOS-8 | Phone meetings in the vault | Test | A phone recording becomes a note and sidecar the desktop's reader accepts |
 | AC-IOS-9 | Battery | Device measurement | NF-IOS-1 thresholds met, or the plan records the gap |
 | AC-IOS-10 | Accessibility | UI review and contrast check | Every control has a label; text pairs pass AA in both themes |
+| AC-IOS-11 | Cloud summaries | Unit and UI tests with a stand-in provider | With the switch off nothing is sent and Apple's model is used; with it on, requests go only to the chosen provider with its key, errors read in plain words, and each model shows its cost |
