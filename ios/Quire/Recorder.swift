@@ -125,6 +125,11 @@ final class Recorder {
     private var segmenter = PauseSegmenter()
     private let engine = AVAudioEngine()
     private var file: AVAudioFile?
+    /// Continue recording (2026-12-01): the new part's audio is written beside the meeting's and
+    /// appended to it at Stop
+    private var appendPart: (part: URL, to: URL)?
+    /// A new audio file started with silence for a continued meeting whose audio was deleted
+    private var startedSilence: URL?
     private var queue: [HeldPiece] = []
     private var tapInstalled = false
     private var thermalObserver: NSObjectProtocol?
@@ -170,7 +175,7 @@ final class Recorder {
         cancelled = true
     }
 
-    func start(title: String, transcriptOnly: Bool, modelDirectory: URL, retention: Retention, folderID: String?, kind: String? = nil) async {
+    func start(title: String, transcriptOnly: Bool, modelDirectory: URL, retention: Retention, folderID: String?, kind: String? = nil, resume: VaultMeeting? = nil) async {
         guard phase == .idle else { return }
         do {
             guard await AVAudioApplication.requestRecordPermission() else {
@@ -185,10 +190,26 @@ final class Recorder {
             try audioSession.setActive(true)
 
             startedAt = Date()
-            let s = RecordingSession(folder: localVaultFolder(), title: title, started: startedAt, deviceID: phoneDeviceID(), transcriptOnly: transcriptOnly, retention: retention, kind: kind)
-            // Kept out of housekeeping until it ends, then moved into the chosen folder
-            InProgress.add(s.id)
-            PendingFolders().set(s.id, folderID)
+            let s: RecordingSession
+            var audioSoFar: Double?
+            startedSilence = nil
+            if let resume {
+                // Continue recording: the meeting resumes in the app's own folder, keeps all it has,
+                // and moves back over its vault copy when it ends (2026-12-01)
+                let mainAudio = localVaultFolder().appendingPathComponent("\(resume.id).\(RecordingAudio.fileExtension)")
+                if resume.note.mode == "audio", FileManager.default.fileExists(atPath: mainAudio.path), let earlier = try? AVAudioFile(forReading: mainAudio) {
+                    audioSoFar = Double(earlier.length) / earlier.fileFormat.sampleRate
+                }
+                s = RecordingSession(resuming: resume.note, segments: resume.segments ?? [], folder: localVaultFolder(), deviceID: phoneDeviceID(), now: startedAt, audioSeconds: audioSoFar)
+                InProgress.add(s.id)
+                // It goes back to the folder it is in
+                if resume.folderID != nil || PendingFolders().get(s.id) == nil { PendingFolders().set(s.id, resume.folderID) }
+            } else {
+                s = RecordingSession(folder: localVaultFolder(), title: title, started: startedAt, deviceID: phoneDeviceID(), transcriptOnly: transcriptOnly, retention: retention, kind: kind)
+                // Kept out of housekeeping until it ends, then moved into the chosen folder
+                InProgress.add(s.id)
+                PendingFolders().set(s.id, folderID)
+            }
             session = s
 
             let input = engine.inputNode
@@ -197,8 +218,20 @@ final class Recorder {
                 throw URLError(.cannotDecodeRawData)
             }
             if let audioURL = s.audioURL {
-                // AAC that stays playable up to the last second if the app is ended (PI9, PI23)
-                file = try RecordingAudio.makeFile(at: audioURL)
+                if resume != nil, audioSoFar != nil {
+                    // The earlier audio is kept: this part is written beside it and appended at Stop
+                    let part = audioURL.deletingPathExtension().appendingPathExtension("part.\(RecordingAudio.fileExtension)")
+                    file = try RecordingAudio.makeFile(at: part)
+                    appendPart = (part, audioURL)
+                } else {
+                    // AAC that stays playable up to the last second if the app is ended (PI9, PI23)
+                    file = try RecordingAudio.makeFile(at: audioURL)
+                    // Continuing a meeting whose audio was deleted: silence stands in for it
+                    if resume != nil, let file {
+                        startedSilence = audioURL
+                        try RecordingAudio.writeSilence(s.partOffset, to: file)
+                    }
+                }
             }
             tapInstalled = true
             input.installTap(onBus: 0, bufferSize: 4096, format: inputFormat,
@@ -230,11 +263,20 @@ final class Recorder {
             removeThermalObserver()
             file = nil
             if let s = session {
-                try? FileManager.default.removeItem(at: s.noteURL)
-                if let audio = s.audioURL { try? FileManager.default.removeItem(at: audio) }
-                PendingFolders().set(s.id, nil)
-                InProgress.remove(s.id)
+                if resume != nil {
+                    // A meeting being continued is never touched: only the new part's own file goes.
+                    // Silence written for deleted audio is just the new file, which never held anything
+                    if let part = appendPart?.part { try? FileManager.default.removeItem(at: part) }
+                    if let silence = startedSilence { try? FileManager.default.removeItem(at: silence) }
+                    InProgress.remove(s.id)
+                } else {
+                    try? FileManager.default.removeItem(at: s.noteURL)
+                    if let audio = s.audioURL { try? FileManager.default.removeItem(at: audio) }
+                    PendingFolders().set(s.id, nil)
+                    InProgress.remove(s.id)
+                }
             }
+            appendPart = nil
             session = nil
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             phase = .failed("The recording could not start.")
@@ -391,6 +433,13 @@ final class Recorder {
         removeObservers()
         clockTask?.cancel()
         file = nil
+        // A continued part's audio joins the meeting's now the file is closed
+        if let (part, main) = appendPart {
+            appendPart = nil
+            do { try RecordingAudio.append(part, to: main) } catch {
+                interruptionNote = "The new part's audio could not be joined to the meeting's, so it is kept beside it. The transcript is complete."
+            }
+        }
         if let rest = segmenter.flush() { queue.append(HeldPiece(rest)) }
         phase = .finishing
         if let note { interruptionNote = note }

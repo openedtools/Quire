@@ -118,11 +118,14 @@ public struct VaultWriter: Sendable {
         let noteURL = dir.appendingPathComponent(noteName)
 
         // Never write over someone else's file. The same bytes mean an earlier move got this far; an
-        // older copy the phone itself wrote (a move cut short before a later local change) is replaced
+        // older copy the phone itself wrote (a move cut short before a later local change, or a
+        // meeting continued on the phone) is replaced, and its old transcript file goes after
+        var replacedSidecar: String?
         if let existing = try? coordinatedRead(noteURL), existing != noteData {
             guard let theirs = try? parseNote(existing), theirs.id == note.id, theirs.updatedBy == note.updatedBy, theirs.rev <= note.rev else {
                 throw VaultWriteError.nameTaken
             }
+            replacedSidecar = theirs.transcript?.file
         }
         if let sidecar {
             let url = dir.appendingPathComponent(sidecar.name)
@@ -144,6 +147,9 @@ public struct VaultWriter: Sendable {
         try record(base)
         // A change made on the phone while this ran stays local and moves next time
         guard (try? Data(contentsOf: localNote)) == noteData else { throw VaultWriteError.changedDuringMove }
+        if let old = replacedSidecar, old != sidecar?.name, old.hasPrefix("\(note.id).") && old.hasSuffix(".transcript.json") && !old.contains("/") {
+            try? coordinatedDelete(dir.appendingPathComponent(old))
+        }
         if let sidecar { try? FileManager.default.removeItem(at: localDir.appendingPathComponent(sidecar.name)) }
         try FileManager.default.removeItem(at: localNote)
         return base

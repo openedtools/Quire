@@ -157,7 +157,8 @@ func housekeep(
                 result.problem = result.problem ?? moveProblem(error)
             }
         }
-        vaultNotes = ((try? VaultReader(root: vaultRoot).read().meetings) ?? []).map(\.note)
+        // A meeting being continued is left alone: its vault copy still has the old deadline
+        vaultNotes = ((try? VaultReader(root: vaultRoot).read().meetings) ?? []).map(\.note).filter { !InProgress.contains($0.id) }
         // A phone folder no meeting waits for any more goes (recordings still running included);
         // it lives on in the vault
         let waitingFor = folders.waitingFolders

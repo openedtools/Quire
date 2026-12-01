@@ -89,6 +89,8 @@ targets:
       - target: Quire
       - package: VaultKit
         product: RecordingKit
+      - package: VaultKit
+        product: VaultKit
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

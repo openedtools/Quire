@@ -67,6 +67,8 @@ struct RecordingView: View {
     let folderID: String?
     /// A recording of your own thoughts (PN4): no reminder, since it is just you
     var thoughts = false
+    /// Continue recording: the meeting this recording is added to (2026-12-01)
+    var resume: VaultMeeting? = nil
     var onFinished: () -> Void
     @State private var showReminder = reminderEnabled()
     @State private var levels: [Float] = Array(repeating: 0, count: 40)
@@ -89,7 +91,8 @@ struct RecordingView: View {
                 Spacer()
             }
             VStack(spacing: 4) {
-                Text("New Recording").font(.serifTitle(26)).foregroundStyle(Theme.ink)
+                Text(resume.map { "Continuing \u{201C}\($0.note.title)\u{201D}" } ?? "New Recording").font(.serifTitle(26)).foregroundStyle(Theme.ink)
+                    .multilineTextAlignment(.center).lineLimit(2)
                 Text(transcriptOnly ? "\(destination) · Transcript only" : destination).font(.subheadline).foregroundStyle(Theme.inkMuted)
             }
             waveform.frame(height: 70).accessibilityHidden(true)
@@ -126,7 +129,7 @@ struct RecordingView: View {
             if thoughts { showReminder = false }
             await recorder.start(
                 title: thoughts ? defaultThoughtsTitle(Date()) : defaultRecordingTitle(Date()), transcriptOnly: transcriptOnly,
-                modelDirectory: models.directory, retention: currentRetention(), folderID: folderID, kind: thoughts ? thoughtsKind : nil)
+                modelDirectory: models.directory, retention: currentRetention(), folderID: folderID, kind: thoughts ? thoughtsKind : nil, resume: resume)
         }
         .onDisappear { recorder.cancel() }
         .onChange(of: recorder.level) { _, level in

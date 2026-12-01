@@ -111,7 +111,8 @@ struct RootView: View {
     @State private var showStart = false
     @Environment(Housekeeper.self) private var housekeeper
     @Environment(Assistant.self) private var assistant
-    @State private var recording: (Recorder, Bool, String?, Bool)?
+    @State private var recording: (Recorder, Bool, String?, Bool, VaultMeeting?)?
+    @State private var continueRequest = ContinueRequest()
     @State private var importNote: String?
     /// Recordings shared to Quire, waiting to be transcribed in turn
     @State private var shared: [URL] = []
@@ -131,7 +132,29 @@ struct RootView: View {
         let folderID = defaults.string(forKey: lastFolderKey).flatMap { id in
             (vault.rootURL != nil && vault.state != .ready) || vault.folders.contains { $0.id == id } ? id : nil
         }
-        recording = (Recorder(transcriber: transcriber), defaults.bool(forKey: "transcriptOnly"), folderID, false)
+        recording = (Recorder(transcriber: transcriber), defaults.bool(forKey: "transcriptOnly"), folderID, false, nil)
+    }
+
+    /// Continues one of the phone's own meetings: the recording screen resumes it.
+    private func continueMeeting(_ id: String) {
+        guard models.state == .ready else {
+            showStart = true
+            return
+        }
+        guard !InProgress.contains(id) else { return }
+        Task {
+            guard let meeting = await loadMeeting(id, vaultRoot: vault.rootURL) else {
+                housekeeper.notice = "That meeting could not be read, so it was not continued."
+                return
+            }
+            recording = (Recorder(transcriber: transcriber), meeting.note.mode == "transcript_only", vault.folderID(of: meeting), isThoughts(meeting.note), meeting)
+        }
+    }
+
+    /// The phone's most recent meeting, for "Continue" on Home.
+    private var latestOwn: VaultMeeting? {
+        let all = vault.local.meetings + vault.contents.meetings.filter { housekeeper.phoneIDs.contains($0.id) }
+        return newestFirst(all).first { $0.note.source == "recorded" }
     }
 
     /// "Record my thoughts" (plan PN4): at once, filed in a Thoughts folder, made if needed.
@@ -149,7 +172,7 @@ struct RootView: View {
                     try writer.createFolder(named: thoughtsFolderName, deviceID: device, now: Date()).id
                 }
             }
-            recording = (Recorder(transcriber: transcriber), UserDefaults.standard.bool(forKey: "transcriptOnly"), folderID, true)
+            recording = (Recorder(transcriber: transcriber), UserDefaults.standard.bool(forKey: "transcriptOnly"), folderID, true, nil)
         }
     }
 
@@ -211,17 +234,23 @@ struct RootView: View {
 
     var body: some View {
         TabView {
-            Tab("Home", systemImage: "house") { NavigationStack { HomeView(showSettings: $showSettings, showStart: $showStart, importNote: importNote, onRecord: record, onThoughts: recordThoughts) } }
+            Tab("Home", systemImage: "house") { NavigationStack { HomeView(showSettings: $showSettings, showStart: $showStart, importNote: importNote, onRecord: record, onThoughts: recordThoughts, latest: latestOwn, onContinue: continueMeeting) } }
             Tab("Meetings", systemImage: "folder") { NavigationStack { MeetingsView() } }
             Tab("People", systemImage: "person.2") { NavigationStack { PeopleView() } }
         }
         .tint(Theme.accentStrong)
+        .environment(continueRequest)
+        .onChange(of: continueRequest.meetingID) { _, id in
+            guard let id else { return }
+            continueRequest.meetingID = nil
+            continueMeeting(id)
+        }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(isPresented: $showStart) {
             RecordStartView { transcriptOnly, folderID in
                 UserDefaults.standard.set(true, forKey: startedBeforeKey)
                 UserDefaults.standard.set(folderID, forKey: lastFolderKey)
-                recording = (Recorder(transcriber: transcriber), transcriptOnly, folderID, false)
+                recording = (Recorder(transcriber: transcriber), transcriptOnly, folderID, false, nil)
             } onImport: { url, transcriptOnly, folderID in
                 importAudio(url, transcriptOnly: transcriptOnly, folderID: folderID)
             }
@@ -241,8 +270,8 @@ struct RootView: View {
         // A share that came in during a recording waits for it to end
         .onChange(of: recording == nil) { _, idle in if idle { importNextShared() } }
         .fullScreenCover(isPresented: Binding(get: { recording != nil }, set: { if !$0 { recording = nil } })) {
-            if let (recorder, transcriptOnly, folderID, thoughts) = recording {
-                RecordingView(recorder: recorder, transcriptOnly: transcriptOnly, folderID: folderID, thoughts: thoughts) {
+            if let (recorder, transcriptOnly, folderID, thoughts, resume) = recording {
+                RecordingView(recorder: recorder, transcriptOnly: transcriptOnly, folderID: folderID, thoughts: thoughts, resume: resume) {
                     Task {
                         await housekeeper.run(vault: vault)
                         // A name, then a summary, once the last line is in (PL1, PI19), unless turned off in Settings
@@ -278,6 +307,9 @@ struct HomeView: View {
     var importNote: String?
     var onRecord: () -> Void = {}
     var onThoughts: () -> Void = {}
+    /// The phone's most recent recording, and continuing it (2026-12-01)
+    var latest: VaultMeeting?
+    var onContinue: (String) -> Void = { _ in }
 
     var body: some View {
         ScrollView {
@@ -306,6 +338,15 @@ struct HomeView: View {
                         Button("Record my thoughts", systemImage: "lightbulb", action: onThoughts)
                     }
                     .font(.footnote).foregroundStyle(Theme.accentStrong)
+                    if let latest {
+                        Button {
+                            onContinue(latest.id)
+                        } label: {
+                            Label("Continue \u{201C}\(latest.note.title)\u{201D}", systemImage: "mic").lineLimit(1)
+                        }
+                        .font(.footnote).foregroundStyle(Theme.inkMuted)
+                        .accessibilityHint("Records more onto your most recent recording")
+                    }
                 }
                 if !vault.local.meetings.isEmpty {
                     NavigationLink {
@@ -568,6 +609,7 @@ func subtitle(_ note: Note) -> String {
 }
 
 struct MeetingView: View {
+    @Environment(ContinueRequest.self) private var continueRequest
     // Observed so the model's name and reasons follow a change in Settings
     @AppStorage(cloudAllowedKey) private var cloudOn = false
     @AppStorage(summaryEngineKey) private var engine = appleEngine
@@ -666,6 +708,10 @@ struct MeetingView: View {
             if mine {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
+                        // Record more onto this meeting (2026-12-01)
+                        if current.note.source == "recorded" {
+                            Button("Continue recording", systemImage: "mic") { continueRequest.meetingID = current.id }
+                        }
                         Button("Suggest a name", systemImage: "character.cursor.ibeam") { suggestName() }
                             .disabled(suggesting || assistUnavailableReason() != nil)
                         // Into a folder (plan PN2), also before a vault folder is chosen
@@ -769,9 +815,13 @@ struct MeetingView: View {
             if segments.isEmpty {
                 Text("No transcript.").foregroundStyle(Theme.inkMuted)
             }
+            let parts = RecordingSession.continuedParts(of: current.note)
             ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
                 // Recordings from this iPhone have no speakers yet
                 let name = speakerName(segment.speaker)
+                if let part = parts.first(where: { segment.start >= $0.offset - 0.001 && (index == 0 || segments[index - 1].start < $0.offset - 0.001) }) {
+                    ContinuedDivider(started: part.started)
+                }
                 HStack(alignment: .top, spacing: 14) {
                     Circle().fill(Theme.speaker(segment.speaker)).frame(width: 34, height: 34)
                         .overlay(Text(String(name.prefix(1))).font(.subheadline.weight(.medium)).foregroundStyle(Theme.speakerInk(segment.speaker)))
@@ -903,6 +953,34 @@ struct SettingsView: View {
                 if case let .success(url) = result { vault.open(url) }
             }
         }
+    }
+}
+
+/// Continue recording (the owner's request, 2026-12-01): a meeting screen or Home asks for one of
+/// the phone's own meetings to be continued; the root view opens the recording screen for it.
+@MainActor @Observable
+final class ContinueRequest {
+    var meetingID: String?
+}
+
+/// "Continued at 14:05" above the first line of each continued part.
+struct ContinuedDivider: View {
+    let started: String
+    var body: some View {
+        let date = parseTimestamp(started)
+        let label = date.map { d in
+            Calendar.current.isDateInToday(d)
+                ? "Continued at " + d.formatted(date: .omitted, time: .shortened)
+                : "Continued " + d.formatted(.dateTime.day().month(.abbreviated).hour().minute())
+        } ?? "Continued"
+        HStack(spacing: 10) {
+            Rectangle().fill(Theme.line).frame(height: 1)
+            Text(label).font(.caption).foregroundStyle(Theme.inkMuted).fixedSize()
+            Rectangle().fill(Theme.line).frame(height: 1)
+        }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
     }
 }
 

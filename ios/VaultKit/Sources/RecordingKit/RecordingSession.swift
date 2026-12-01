@@ -26,6 +26,12 @@ public struct RecordingSession: Sendable {
     public private(set) var ended: Date?
     public private(set) var duration: Double = 0
     private var sidecarFile: String?
+    /// Continue recording (the owner's request, 2026-12-01): the meeting being continued, kept as it
+    /// was except for what the recording changes, and where this part starts on its timeline
+    private var base: Note?
+    public private(set) var partOffset: Double = 0
+    private var parts: [String] = []
+    private var baseBookmarks = 0
 
     public init(folder: URL, title: String, started: Date, deviceID: String, transcriptOnly: Bool, imported: Bool = false, retention: Retention = .keep, id: String? = nil, kind: String? = nil) {
         self.id = id ?? newULID(at: started)
@@ -39,6 +45,42 @@ public struct RecordingSession: Sendable {
         self.retention = retention
     }
 
+    /// Continues a finished meeting: its lines stay, this part's times count on from where it ended,
+    /// and its summary, speakers, notes, folder and every other field are kept.
+    /// `audioSeconds` is the length of the meeting's audio file when it is kept: the part starts
+    /// there, so its lines and its appended audio stay in step (AAC adds a little padding per file).
+    public init(resuming note: Note, segments: [Segment], folder: URL, deviceID: String, now: Date, audioSeconds: Double? = nil) {
+        id = note.id
+        self.folder = folder
+        title = note.title
+        started = note.started.flatMap(parseTimestamp) ?? parseTimestamp(note.created) ?? now
+        self.deviceID = deviceID
+        mode = note.mode
+        source = note.source
+        retention = Retention(rawValue: note.audio.retention) ?? .standard
+        kind = note.extra.first { $0.0 == "kind" }.flatMap { if case let .str(k) = $0.1 { k } else { nil } }
+        self.segments = segments
+        let end = max(Double(note.durationS ?? 0), segments.map(\.end).max() ?? 0, audioSeconds ?? 0)
+        duration = end
+        partOffset = (end * 100).rounded() / 100
+        rev = note.rev
+        base = note
+        sidecarFile = note.transcript?.file
+        parts = (note.extra.first { $0.0 == "continued" }?.1).flatMap { if case let .list(items) = $0 { items.compactMap { if case let .str(s) = $0 { s } else { nil } } } else { nil } } ?? []
+        parts.append(String(format: "%.2f ", partOffset) + timestampString(now))
+    }
+
+    /// Where each continued part starts (seconds) and when it was recorded, from a note.
+    public static func continuedParts(of note: Note) -> [(offset: Double, started: String)] {
+        guard case let .list(items)? = note.extra.first(where: { $0.0 == "continued" })?.1 else { return [] }
+        return items.compactMap { item in
+            guard case let .str(s) = item else { return nil }
+            let bits = s.split(separator: " ", maxSplits: 1).map(String.init)
+            guard bits.count == 2, let offset = Double(bits[0]) else { return nil }
+            return (offset, bits[1])
+        }
+    }
+
     public var noteURL: URL { folder.appendingPathComponent("\(id).md") }
     /// The audio file, in the app's own storage; never in the vault (PI9)
     public var audioURL: URL? { mode == "audio" ? folder.appendingPathComponent("\(id).\(RecordingAudio.fileExtension)") : nil }
@@ -46,6 +88,8 @@ public struct RecordingSession: Sendable {
     public mutating func add(text: String, start: Double, end: Double) throws {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return }
+        // A continued part's times run on from where the meeting ended
+        let (start, end) = (start + partOffset, end + partOffset)
         segments.append(Segment(id: "seg-\(segments.count + 1)", start: start, end: end, speaker: nil, text: clean))
         duration = max(duration, end)
         try save()
@@ -53,13 +97,13 @@ public struct RecordingSession: Sendable {
 
     /// A bookmark is a line in the notes with its time (PI11).
     public mutating func bookmark(at seconds: Double) throws {
-        bookmarks.append(seconds)
+        bookmarks.append(seconds + partOffset)
         try save()
     }
 
     public mutating func finish(at date: Date, duration: Double) throws {
         ended = date
-        self.duration = max(self.duration, duration)
+        self.duration = max(self.duration, duration + partOffset)
         try save()
     }
 
@@ -75,6 +119,31 @@ public struct RecordingSession: Sendable {
 
     public func note(sidecar: TranscriptRef?, rev: Int64? = nil) -> Note {
         let rev = rev ?? self.rev
+        if var note = base {
+            // Continuing: only what the recording changes
+            let end = ended.map(timestampString) ?? timestampString(Date())
+            note.updated = end
+            note.updatedBy = deviceID
+            note.rev = max(rev, note.rev + 1)
+            if note.source == "recorded" {
+                note.ended = end
+                note.durationS = Int64(duration.rounded())
+            }
+            note.transcript = sidecar
+            if mode == "audio" {
+                note.audio.state = "present"
+                note.audio.deletedAt = nil
+                note.audio.expires = ended.flatMap(retention.expires).map(timestampString)
+            }
+            note.extra.removeAll { $0.0 == "continued" }
+            note.extra.append(("continued", .list(parts.map { .str($0) })))
+            let marks = bookmarks.map { "- Bookmark at \(Self.clock($0))" }
+            if !marks.isEmpty {
+                note.body = note.body.hasSuffix("\n") || note.body.isEmpty ? note.body : note.body + "\n"
+                note.body += (note.body.contains("## Notes") ? "" : "\n## Notes\n\n") + marks.joined(separator: "\n") + "\n"
+            }
+            return note
+        }
         let started = timestampString(self.started)
         let end = ended.map(timestampString) ?? timestampString(self.started.addingTimeInterval(duration))
         let recorded = source == "recorded"

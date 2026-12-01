@@ -205,6 +205,16 @@ Left as known limits:
 * Without choosing a vault folder: make a folder in Meetings, record into it, move a meeting into it. Then choose the vault folder and check the folder and its meetings appear there.
 * Record a short call with the Phone app's record button (iOS 18.1 or later), open the recording in Notes, Share, Quire, and check the transcript.
 
+## IC. Continue recording
+
+Status: asked for by the owner on 2026-12-01 with the desktop's Phase C2, the same four choices (Continue on the meeting and on Home; a divider, times running on; the summary or prompt made again; with earlier audio deleted, only the new audio kept). Branch `enhance/quire-ios-cloud`.
+
+### What was built
+* A finished meeting of the phone's own resumes in the app's own folder (`RecordingSession(resuming:)`): its lines stay, the new part's times run on from the end of its audio (or of its last line), and its summary, speakers, notes, folder, kind and every other field stay; only the transcript, end, length, audio status and deadline change, and a `continued` list in the note records where each part starts. When it ends it moves back over its vault copy, which the phone wrote, and the old transcript file there is removed.
+* Audio: the part is written beside the meeting's AAC file and appended at Stop (ADTS frames join by appending); with the earlier audio deleted, the new file starts with silence as long as the earlier part. The part starts at the audio file's real length, since AAC adds a little padding per file.
+* A failed start never touches the meeting: only the new part's own file goes. The retention sweep leaves a meeting being continued alone.
+* Continue recording in the meeting's menu (recorded meetings only), "Continue 'name'" on Home for the most recent, the screen titled "Continuing 'name'", thoughts without the reminder, the summary or prompt made again, and a "Continued at 14:05" divider.
+
 ## Your checklist after I1 (needs your phone and a Mac)
 * Connect the iPhone to this Mac once, trust it, and sign in to Xcode with your Apple ID; I install the app. Open it, choose the `Quire` vault folder in iCloud Drive, read the disclosure, and check that your desktop meetings, folders and people appear, read-only.
 
