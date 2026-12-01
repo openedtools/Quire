@@ -118,3 +118,26 @@ private func desktopTokens() throws -> (light: [String: [Double]], dark: [String
     #expect(transcriptText(segments, speakers: false, speakerName: name) == "[00:00] Welcome to the pond committee.\n[01:05] Benches by Friday.")
     #expect(transcriptText(segments, timestamps: false, speakers: false, speakerName: name) == "Welcome to the pond committee.\nBenches by Friday.", "just the words, no empty lines")
 }
+
+// ===== Paragraphs in the copy (the owner's request, 2026-12-01) =====
+
+@Test func shortLinesOfOneSpeakerAreCopiedAsOneParagraph() {
+    let segments = [
+        Segment(id: "a", start: 0, end: 2, speaker: 1, text: "We agreed to buy two benches"),
+        Segment(id: "b", start: 2.5, end: 5, speaker: 1, text: "for the pond before winter."),
+        Segment(id: "c", start: 6, end: 8, speaker: 2, text: "Sam will order them."),
+    ]
+    let name: (Int64?) -> String? = { $0 == 1 ? "Alex" : "Sam" }
+    #expect(transcriptText(segments, speakerName: name) == "[00:00] Alex: We agreed to buy two benches for the pond before winter.\n[00:06] Sam: Sam will order them.")
+    #expect(transcriptText(segments, paragraphs: false, speakerName: name).split(separator: "\n").count == 3, "turned off, every line stands alone")
+    #expect(transcriptText(segments, breaks: [2.5], speakerName: name).split(separator: "\n").count == 3, "never across a continued part")
+}
+
+@Test func aBlankLineSitsInsideItsParagraphWhenCopying() {
+    let segments = [
+        Segment(id: "a", start: 0, end: 2, speaker: 1, text: "One."),
+        Segment(id: "b", start: 2.1, end: 5, speaker: 1, text: " "),
+        Segment(id: "c", start: 5.2, end: 7, speaker: 1, text: "Two."),
+    ]
+    #expect(transcriptText(segments, speakerName: { _ in nil }) == "[00:00] One. Two.")
+}

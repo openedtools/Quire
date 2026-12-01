@@ -9,3 +9,4 @@ Shared test files for the vault format in `intent/private-meeting-recorder/sync-
 The desktop regenerates `canonical/` from its writers with `QUIRE_WRITE_FIXTURES=1 cargo test --lib vault::format`, only after a deliberate format change.
 * `naming.json`: automatic meeting names (plan Phase L): which titles count as default names, how a model's reply becomes a topic, and how the name format is filled in.
 * `thoughts.json`: thought mode (plan Phase N): the instructions that turn spoken thoughts into a prompt, the default name, the folder, and the note's `kind` key.
+* `paragraphs.json`: paragraphs (2026-12-01): consecutive lines of one speaker with short pauses between them are shown, and copied, as one paragraph under the first line's time. Both apps run these cases.
