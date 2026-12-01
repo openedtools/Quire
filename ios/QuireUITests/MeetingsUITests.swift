@@ -51,4 +51,26 @@ final class MeetingsUITests: XCTestCase {
         XCTAssertTrue(app.buttons.containing(.staticText, identifier: "Choir").firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'two-way sync'")).firstMatch.exists)
     }
+
+    /// Folders before a vault folder is chosen (the owner's request, 2026-11-30)
+    @MainActor func testAFolderCanBeMadeWithNoVaultChosen() {
+        let app = XCUIApplication()
+        app.launchEnvironment["QUIRE_FRESH_DEFAULTS"] = "1"
+        app.launch()
+        app.tabBars.buttons["Meetings"].tap()
+        XCTAssertTrue(app.navigationBars["Meetings"].waitForExistence(timeout: 5))
+        app.buttons["New folder"].tap()
+        let field = app.textFields["Name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        // The phone's own folder persists between runs, so each run uses a new made-up name
+        let name = "Choir \(UUID().uuidString.prefix(4))"
+        field.typeText(name)
+        app.buttons["Make folder"].tap()
+        XCTAssertTrue(app.buttons.containing(.staticText, identifier: name).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'they join it, matched by name'")).firstMatch.exists)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "folders-without-vault"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
 }

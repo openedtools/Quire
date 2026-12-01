@@ -126,7 +126,7 @@ struct RootView: View {
         // A folder that has gone since falls back to no folder; while the vault is still being
         // read the folder is kept, and the move into the vault copes if it has gone
         let folderID = defaults.string(forKey: lastFolderKey).flatMap { id in
-            vault.rootURL != nil && (vault.state != .ready || vault.contents.folders.contains { $0.id == id }) ? id : nil
+            (vault.rootURL != nil && vault.state != .ready) || vault.folders.contains { $0.id == id } ? id : nil
         }
         recording = (Recorder(transcriber: transcriber), defaults.bool(forKey: "transcriptOnly"), folderID, false)
     }
@@ -139,7 +139,7 @@ struct RootView: View {
         }
         Task {
             var folderID = thoughtsFolder()
-            if vault.rootURL != nil, folderID == nil {
+            if folderID == nil {
                 // The new folder's ID, not a reread of the vault, which may not have finished
                 let device = phoneDeviceID()
                 folderID = await housekeeper.folderWork(vault: vault) { writer in
@@ -150,8 +150,27 @@ struct RootView: View {
         }
     }
 
+    /// Transcribes a recording from Files or the Share sheet into a new meeting (F-IOS-REC-4).
+    /// A shared file is the app's own copy and is removed once imported.
+    private func importAudio(_ url: URL, transcriptOnly: Bool, folderID: String?, removeAfter: Bool = false) {
+        importNote = "Transcribing the imported recording"
+        Task {
+            let directory = models.directory
+            defer { if removeAfter { try? FileManager.default.removeItem(at: url) } }
+            do {
+                _ = try await Recorder.importRecording(
+                    from: url, transcriptOnly: transcriptOnly, transcriber: transcriber, modelDirectory: directory,
+                    retention: currentRetention(), folderID: folderID)
+                importNote = nil
+            } catch {
+                importNote = "That recording could not be imported."
+            }
+            await housekeeper.run(vault: vault)
+        }
+    }
+
     private func thoughtsFolder() -> String? {
-        vault.contents.folders.first { $0.name.compare(thoughtsFolderName, options: .caseInsensitive) == .orderedSame }?.id
+        vault.folders.first { $0.name.compare(thoughtsFolderName, options: .caseInsensitive) == .orderedSame }?.id
     }
 
     var body: some View {
@@ -168,20 +187,19 @@ struct RootView: View {
                 UserDefaults.standard.set(folderID, forKey: lastFolderKey)
                 recording = (Recorder(transcriber: transcriber), transcriptOnly, folderID, false)
             } onImport: { url, transcriptOnly, folderID in
-                importNote = "Transcribing the imported recording"
-                Task {
-                    let directory = models.directory
-                    do {
-                        _ = try await Recorder.importRecording(
-                            from: url, transcriptOnly: transcriptOnly, transcriber: transcriber, modelDirectory: directory,
-                            retention: currentRetention(), folderID: folderID)
-                        importNote = nil
-                    } catch {
-                        importNote = "That recording could not be imported."
-                    }
-                    await housekeeper.run(vault: vault)
-                }
+                importAudio(url, transcriptOnly: transcriptOnly, folderID: folderID)
             }
+        }
+        // Share → Quire: a recording sent from another app (a call recording in Notes, a voice
+        // memo, Files) arrives here as a copy and is transcribed on this iPhone
+        .onOpenURL { url in
+            guard url.isFileURL else { return }
+            guard models.state == .ready else {
+                importNote = "Download the transcription model first (Record, then Transcription), then share the recording again."
+                try? FileManager.default.removeItem(at: url)
+                return
+            }
+            importAudio(url, transcriptOnly: UserDefaults.standard.bool(forKey: "transcriptOnly"), folderID: nil, removeAfter: true)
         }
         .fullScreenCover(isPresented: Binding(get: { recording != nil }, set: { if !$0 { recording = nil } })) {
             if let (recorder, transcriptOnly, folderID, thoughts) = recording {
@@ -283,11 +301,26 @@ struct HomeView: View {
     @ViewBuilder private var vaultSection: some View {
         switch vault.state {
         case .none:
-            Card {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Your desktop meetings").font(.headline).foregroundStyle(Theme.ink)
-                    Text("Choose the Quire vault folder in iCloud Drive to see the meetings the desktop app writes.").foregroundStyle(Theme.inkMuted)
-                    Button("Choose the vault folder") { showSettings = true }.buttonStyle(.borderedProminent).tint(Theme.accentStrong)
+            VStack(spacing: 10) {
+                // Folders made on this iPhone before a vault folder is chosen
+                ForEach(vault.folders, id: \.id) { folder in
+                    NavigationLink {
+                        MeetingList(title: folder.name, meetings: newestFirst(vault.meetings(in: folder.id)))
+                    } label: {
+                        FolderRow(name: folder.name, count: vault.meetings(in: folder.id).count)
+                    }
+                }
+                if !vault.folders.isEmpty, !vault.meetings(in: nil).isEmpty {
+                    NavigationLink { MeetingList(title: "Not in a folder", meetings: newestFirst(vault.meetings(in: nil))) } label: {
+                        FolderRow(name: "Not in a folder", count: vault.meetings(in: nil).count)
+                    }
+                }
+                Card {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Your desktop meetings").font(.headline).foregroundStyle(Theme.ink)
+                        Text("Choose the Quire vault folder in iCloud Drive to see the meetings the desktop app writes.").foregroundStyle(Theme.inkMuted)
+                        Button("Choose the vault folder") { showSettings = true }.buttonStyle(.borderedProminent).tint(Theme.accentStrong)
+                    }
                 }
             }
         case .loading:
@@ -350,7 +383,10 @@ struct MeetingsView: View {
     @State private var naming: String?
     @State private var folderName = ""
 
+    /// Meetings on this iPhone waiting to move into the chosen vault. Before a vault is chosen they
+    /// are listed by folder instead.
     private var waiting: [VaultMeeting] {
+        guard vault.rootURL != nil else { return [] }
         let inVault = Set(vault.contents.meetings.map(\.id))
         return newestFirst(vault.local.meetings.filter { !inVault.contains($0.id) })
     }
@@ -361,9 +397,9 @@ struct MeetingsView: View {
                 if !waiting.isEmpty {
                     Section("On this iPhone") { ForEach(waiting) { MeetingRow(meeting: $0) } }
                 }
-                if !vault.contents.folders.isEmpty {
+                if !vault.folders.isEmpty {
                     Section {
-                        ForEach(vault.contents.folders, id: \.id) { folder in
+                        ForEach(vault.folders, id: \.id) { folder in
                             NavigationLink {
                                 MeetingList(title: folder.name, meetings: newestFirst(vault.meetings(in: folder.id)))
                             } label: {
@@ -386,7 +422,9 @@ struct MeetingsView: View {
                     } header: {
                         Text("Folders")
                     } footer: {
-                        Text("Folders made on this iPhone are in the vault folder too; the desktop shows them once two-way sync arrives.")
+                        Text(vault.rootURL != nil
+                             ? "Folders made on this iPhone are in the vault folder too; the desktop shows them once two-way sync arrives."
+                             : "These folders are on this iPhone. When you choose the vault folder in Settings, they join it, matched by name.")
                     }
                 }
                 let unfiled = newestFirst(vault.meetings(in: nil))
@@ -402,14 +440,12 @@ struct MeetingsView: View {
         .navigationTitle("Meetings")
         .searchable(text: $query, prompt: "Search meetings")
         .toolbar {
-            if vault.rootURL != nil {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        folderName = ""
-                        naming = ""
-                    } label: {
-                        Label("New folder", systemImage: "folder.badge.plus")
-                    }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    folderName = ""
+                    naming = ""
+                } label: {
+                    Label("New folder", systemImage: "folder.badge.plus")
                 }
             }
         }
@@ -443,9 +479,10 @@ struct MeetingsView: View {
 
     private var matches: [VaultMeeting] {
         let words = query.lowercased().split(separator: " ")
-        let folderName = Dictionary(vault.contents.folders.map { ($0.id, $0.name.lowercased()) }, uniquingKeysWith: { a, _ in a })
-        return newestFirst((waiting + vault.contents.meetings).filter { m in
-            let text = m.note.title.lowercased() + " " + (m.folderID.flatMap { folderName[$0] } ?? "")
+        let folderName = Dictionary(vault.folders.map { ($0.id, $0.name.lowercased()) }, uniquingKeysWith: { a, _ in a })
+        let all = vault.rootURL != nil ? waiting + vault.contents.meetings : vault.local.meetings
+        return newestFirst(all.filter { m in
+            let text = m.note.title.lowercased() + " " + (vault.folderID(of: m).flatMap { folderName[$0] } ?? "")
             return words.allSatisfy { text.contains($0) }
         })
     }
@@ -517,7 +554,7 @@ struct MeetingView: View {
     private func suggestName() {
         suggesting = true
         let meeting = current
-        let folder = vault.contents.folders.first { $0.id == meeting.folderID }?.name ?? ""
+        let folder = vault.folders.first { $0.id == vault.folderID(of: meeting) }?.name ?? ""
         Task {
             defer { suggesting = false }
             do {
@@ -589,13 +626,12 @@ struct MeetingView: View {
                     Menu {
                         Button("Suggest a name", systemImage: "character.cursor.ibeam") { suggestName() }
                             .disabled(suggesting || assistUnavailableReason() != nil)
-                        if vault.rootURL != nil {
-                            // Into a folder (plan PN2)
-                            Menu("Move to folder", systemImage: "folder") {
-                                Button("Not in a folder") { move(to: nil) }.disabled(current.folderID == nil)
-                                ForEach(vault.contents.folders, id: \.id) { folder in
-                                    Button(folder.name) { move(to: folder.id) }.disabled(current.folderID == folder.id)
-                                }
+                        // Into a folder (plan PN2), also before a vault folder is chosen
+                        Menu("Move to folder", systemImage: "folder") {
+                            let inFolder = vault.folderID(of: current)
+                            Button("Not in a folder") { move(to: nil) }.disabled(inFolder == nil)
+                            ForEach(vault.folders, id: \.id) { folder in
+                                Button(folder.name) { move(to: folder.id) }.disabled(inFolder == folder.id)
                             }
                         }
                     } label: {

@@ -97,11 +97,28 @@ func housekeep(
     var vaultNotes: [Note] = []
     if let vaultRoot {
         let writer = VaultWriter(root: vaultRoot)
+        // Folders made on this iPhone before the vault was chosen join it, matched by name, and
+        // their meetings go into them
+        let phoneFolders = (try? VaultReader(root: local).read().folders) ?? []
+        var adopted: [String: String] = [:]
+        if !phoneFolders.isEmpty, let existing = try? VaultReader(root: vaultRoot).read().folders {
+            adopted = (try? writer.adoptFolders(phoneFolders, existing: existing, deviceID: deviceID, now: now)) ?? [:]
+        }
+        let phoneFolderIDs = Set(phoneFolders.map(\.id))
         for note in localNotes() {
             let url = local.appendingPathComponent("\(note.id).md")
+            var folderID = folders.get(note.id)
+            if let id = folderID, phoneFolderIDs.contains(id) {
+                // Its folder is not in the vault yet: the meeting waits rather than lose its folder
+                guard let inVault = adopted[id] else {
+                    result.problem = result.problem ?? "A recording could not move to the vault yet. It stays on this iPhone and is tried again."
+                    continue
+                }
+                folderID = inVault
+            }
             do {
                 do {
-                    _ = try writer.moveIn(note: url, folderID: folders.get(note.id)) { try bases.set($0) }
+                    _ = try writer.moveIn(note: url, folderID: folderID) { try bases.set($0) }
                 } catch VaultWriteError.noSuchFolder {
                     // The folder was removed on the desktop: unfiled instead
                     _ = try writer.moveIn(note: url, folderID: nil) { try bases.set($0) }
@@ -113,6 +130,11 @@ func housekeep(
             }
         }
         vaultNotes = ((try? VaultReader(root: vaultRoot).read().meetings) ?? []).map(\.note)
+        // A phone folder no meeting here still waits for goes; it lives on in the vault
+        let waitingFor = Set(localNotes().compactMap { folders.get($0.id) })
+        for folder in phoneFolders where adopted[folder.id] != nil && !waitingFor.contains(folder.id) {
+            try? VaultWriter(root: local).removeEmptyFolder(folder.id)
+        }
     }
 
     let remaining = localNotes()
@@ -223,10 +245,8 @@ final class Housekeeper {
     func folderWork<T: Sendable>(vault: VaultStore, _ work: @escaping @Sendable (VaultWriter) throws -> T) async -> T? {
         var made: T?
         await serially {
-            guard let root = vault.rootURL else {
-                self.notice = "Choose the vault folder in Settings first."
-                return
-            }
+            // Before a vault folder is chosen, folders are made on this iPhone and move in later
+            let root = vault.rootURL ?? localVaultFolder()
             let result: Result<T, Error> = await Task.detached { Result { try work(VaultWriter(root: root)) } }.value
             switch result {
             case let .success(value): made = value
@@ -238,6 +258,7 @@ final class Housekeeper {
                 }
             }
             vault.reload()
+            vault.reloadLocal()
         }
         return made
     }
@@ -249,6 +270,7 @@ final class Housekeeper {
             let local = localVaultFolder().appendingPathComponent("\(id).md")
             if FileManager.default.fileExists(atPath: local.path) {
                 PendingFolders().set(id, folderID)
+                vault.reloadLocal()
                 return
             }
             guard let root = vault.rootURL else { return }

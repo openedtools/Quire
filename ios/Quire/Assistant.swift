@@ -139,7 +139,7 @@ final class Assistant {
         guard autoNameOn(), assistUnavailableReason() == nil,
               !(currentModel() is AppleModel) || heatAction(ProcessInfo.processInfo.thermalState) == .normal,
               let meeting = await loadMeeting(id, vaultRoot: vault.rootURL), isDefaultTitle(meeting.note.title) else { return }
-        let folder = vault.contents.folders.first { $0.id == meeting.folderID }?.name ?? ""
+        let folder = vault.folders.first { $0.id == vault.folderID(of: meeting) }?.name ?? ""
         guard let name = try? await suggestName(meeting, folder: folder) else { return }
         await housekeeper.change(id, vault: vault) { setTitle(&$0, title: name, onlyIfDefault: true, now: Date(), deviceID: phoneDeviceID()) }
     }

@@ -43,6 +43,22 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSMicrophoneUsageDescription: Quire records meetings and transcribes them on this iPhone.
         UIBackgroundModes: [audio, fetch]
+        # Share → Quire: a call recording from the Phone app (saved in Notes), a voice memo or any
+        # audio file can be sent to Quire, which copies it in and transcribes it on this iPhone
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Audio recording
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.audio
+              - public.mpeg-4-audio
+              - com.apple.m4a-audio
+              - com.apple.coreaudio-format
+              - public.aac-audio
+              - public.mp3
+              - com.microsoft.waveform-audio
+              - public.aiff-audio
+        LSSupportsOpeningDocumentsInPlace: false
         BGTaskSchedulerPermittedIdentifiers: [com.openedtools.notes.sweep]
     settings:
       base:

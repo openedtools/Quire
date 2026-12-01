@@ -143,8 +143,9 @@ struct RecordingView: View {
 
     /// Where the recording goes, like the concept's breadcrumb
     private var destination: String {
-        guard vault.rootURL != nil else { return "On this iPhone" }
-        return "Vault › " + (vault.contents.folders.first { $0.id == folderID }?.name ?? "Unfiled")
+        let folder = vault.folders.first { $0.id == folderID }?.name
+        guard vault.rootURL != nil else { return folder.map { "On this iPhone › \($0)" } ?? "On this iPhone" }
+        return "Vault › " + (folder ?? "Unfiled")
     }
 
     /// Sage bars, mirrored around the middle like the concept's waveform
@@ -241,10 +242,10 @@ struct RecordStartView: View {
                     Text("Transcript only saves no audio file. Whether you need people's consent depends on where you and they are, and it does not change with this setting.")
                 }
                 Section {
-                    if vault.rootURL != nil {
+                    if vault.rootURL != nil || !vault.folders.isEmpty {
                         Picker("Save in", selection: $folderID) {
                             Text("Unfiled").tag(String?.none)
-                            ForEach(vault.contents.folders, id: \.id) { Text($0.name).tag(Optional($0.id)) }
+                            ForEach(vault.folders, id: \.id) { Text($0.name).tag(Optional($0.id)) }
                         }
                     } else {
                         Text("On this iPhone").foregroundStyle(Theme.ink)
@@ -271,7 +272,7 @@ struct RecordStartView: View {
             .navigationTitle("Record")
             .onAppear {
                 // A folder that has gone since is not offered
-                if vault.state == .ready, let id = folderID, !vault.contents.folders.contains(where: { $0.id == id }) { folderID = nil }
+                if vault.state == .ready || vault.rootURL == nil, let id = folderID, !vault.folders.contains(where: { $0.id == id }) { folderID = nil }
             }
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.audio]) { result in

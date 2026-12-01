@@ -126,8 +126,26 @@ final class VaultStore {
         }
     }
 
+    /// The folders to show and file into: the vault's, or before a vault folder is chosen, the
+    /// ones made on this iPhone (the owner's request, 2026-11-30). Those move into the vault,
+    /// matched by name, once it is chosen.
+    var folders: [Folder] { root != nil ? contents.folders : local.folders }
+
+    /// The folder a meeting is in: in the vault, where its file is; before a vault is chosen, the
+    /// folder it was filed in on this iPhone.
+    func folderID(of meeting: VaultMeeting) -> String? {
+        root != nil ? meeting.folderID : PendingFolders().get(meeting.id)
+    }
+
     func meetings(in folderID: String?) -> [VaultMeeting] {
-        contents.meetings.filter { $0.folderID == folderID }
+        if root == nil {
+            let known = Set(local.folders.map(\.id))
+            return local.meetings.filter { m in
+                let filed = PendingFolders().get(m.id).flatMap { known.contains($0) ? $0 : nil }
+                return filed == folderID
+            }
+        }
+        return contents.meetings.filter { $0.folderID == folderID }
     }
 }
 

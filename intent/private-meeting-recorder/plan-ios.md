@@ -173,6 +173,23 @@ Status: asked for and approved by the owner on 2026-11-30 ("Cloud summaries", wi
 ### Your checklist after IQ (on your phone, through TestFlight)
 * In Settings, turn on cloud services, choose Gemini, paste a key from Google AI Studio, record a short made-up talk, and check the summary arrives in seconds; ask a question and tap its time; turn cloud services off and check Apple's model is used again.
 
+## IF. Folders without a vault, and phone calls through Share
+
+Status: asked for and approved by the owner on 2026-11-30 after trying TestFlight build 1.0 (38): "no folder management", and "with Granola you can make a call through it; can Quire transcribe a call?". Choices: folders without a vault (recommended; deleting folders, moving from the list and renaming desktop folders were offered and not chosen), and Share → Quire for calls (recommended). Branch `enhance/quire-ios-cloud`, with IQ.
+
+### What the research found
+* Folders worked only once a vault folder was chosen: without one, New folder and Move to folder were hidden, which looked like no folder management at all.
+* Granola transcribes calls by placing them itself: an outbound call through its own dialer over an internet phone service, with your number verified as caller ID, because iOS lets an app use the microphone during a call only when the call is the app's own. It cannot transcribe incoming calls. For Quire that would mean a paid phone service and a server in the middle of every call, against the intent (no server, nothing leaves the phone).
+* iOS 18.1 and later record calls in the Phone app itself (both sides hear that the call is recorded) and keep the recording in Notes, from where it can be shared. An app that declares it opens audio files is offered in the Share sheet, with no share extension.
+
+### What was built
+* **Folders before a vault folder is chosen:** made, renamed and filed into on this iPhone, in the app's own folder (the vault format). Home lists them; recording, import and Move to folder offer them. When a vault folder is chosen, each joins the vault matched by name (letter case ignored), or is made there, and its meetings move into it; a meeting whose folder cannot join yet waits on the phone instead of losing its folder.
+* **Share → Quire:** the app opens audio files (m4a, caf, aac, mp3, wav, aiff), copied in, never edited in place. A shared call recording, voice memo or file is transcribed on this iPhone as an import, with speakers, summary and Ask; if the speech model is not downloaded yet, the app says so.
+
+### Your checklist
+* Without choosing a vault folder: make a folder in Meetings, record into it, move a meeting into it. Then choose the vault folder and check the folder and its meetings appear there.
+* Record a short call with the Phone app's record button (iOS 18.1 or later), open the recording in Notes, Share, Quire, and check the transcript.
+
 ## Your checklist after I1 (needs your phone and a Mac)
 * Connect the iPhone to this Mac once, trust it, and sign in to Xcode with your Apple ID; I install the app. Open it, choose the `Quire` vault folder in iCloud Drive, read the disclosure, and check that your desktop meetings, folders and people appear, read-only.
 

@@ -210,3 +210,55 @@ private func speech(at start: Double) -> AudioPiece {
     #expect(held.start == 4 && abs(held.end - (4 + 5.0 / 16_000)) < 1e-9)
     #expect(zip(held.samples, [0, 0.5, -0.5, 1, -1]).allSatisfy { abs($0 - $1) < 0.0001 })
 }
+
+// Folders before a vault is chosen (the owner's request, 2026-11-30): made on this iPhone, they
+// join the vault by name when it is chosen, and their meetings go into them.
+
+@Test func phoneFoldersJoinTheVaultByNameWithTheirMeetings() throws {
+    let local = try tempVault("local")
+    let phoneWriter = VaultWriter(root: local)
+    let garden = try phoneWriter.createFolder(named: "garden club", deviceID: device, now: Date())
+    let choir = try phoneWriter.createFolder(named: "Choir", deviceID: device, now: Date())
+    let a = try finished(.keep, in: local, title: "Bench vote")
+    let b = try finished(.keep, in: local, title: "Hymn list")
+    let store = isolated()
+    store.folders.set(a.id, garden.id)
+    store.folders.set(b.id, choir.id)
+
+    // No vault yet: nothing moves, and the folders stay on the phone
+    _ = run(local, nil, store)
+    #expect(try VaultReader(root: local).read().folders.count == 2)
+
+    let vault = try tempVault("vault")
+    let desktopGarden = try addFolder("Garden Club", to: vault)
+    let result = run(local, vault, store)
+    #expect(result.moved == 2 && result.problem == nil)
+    let contents = try VaultReader(root: vault).read()
+    #expect(contents.meetings.first { $0.id == a.id }?.folderID == desktopGarden, "same name, letter case ignored: the vault's folder")
+    let newChoir = try #require(contents.folders.first { $0.name == "Choir" })
+    #expect(contents.meetings.first { $0.id == b.id }?.folderID == newChoir.id, "a folder the vault lacked is made there")
+    #expect(try VaultReader(root: local).read().folders.isEmpty, "the phone's folders are gone once their meetings moved")
+}
+
+@Test func aMeetingWhoseFolderCannotJoinYetWaitsOnThePhone() throws {
+    let local = try tempVault("local")
+    let choir = try VaultWriter(root: local).createFolder(named: "Choir", deviceID: device, now: Date())
+    let a = try finished(.keep, in: local)
+    let store = isolated()
+    store.folders.set(a.id, choir.id)
+    // A vault that cannot be read (no marker): the folder cannot be made there
+    let broken = FileManager.default.temporaryDirectory.appendingPathComponent("broken-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: broken, withIntermediateDirectories: true)
+    let result = run(local, broken, store)
+    #expect(result.moved == 0 && result.problem != nil)
+    #expect(FileManager.default.fileExists(atPath: local.appendingPathComponent("\(a.id).md").path), "it stays, folder and all")
+    #expect(store.folders.get(a.id) == choir.id)
+}
+
+/// Share → Quire: iOS offers the app in the Share sheet for audio because it says it opens it
+@Test func theAppOpensSharedAudio() throws {
+    let types = try #require(Bundle.main.infoDictionary?["CFBundleDocumentTypes"] as? [[String: Any]])
+    let audio = try #require(types.first { ($0["LSItemContentTypes"] as? [String])?.contains("public.audio") == true })
+    #expect((audio["LSItemContentTypes"] as? [String])?.contains("com.apple.m4a-audio") == true, "call recordings and voice memos are m4a")
+    #expect(Bundle.main.infoDictionary?["LSSupportsOpeningDocumentsInPlace"] as? Bool == false, "a shared file is copied in, never edited where it is")
+}

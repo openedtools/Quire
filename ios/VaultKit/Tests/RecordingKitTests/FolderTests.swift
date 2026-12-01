@@ -110,3 +110,30 @@ private func folders(_ root: URL) throws -> [Folder] {
     #expect(throws: VaultWriteError.sidecarMissing) { try writer.moveNote(base, toFolder: desktop) }
     #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent(base.path).path))
 }
+
+// Folders made on the phone before a vault was chosen (the owner's request, 2026-11-30)
+
+@Test func folderMadeWithoutAVaultJoinsTheVaultByName() throws {
+    let (phoneRoot, _) = try vault()
+    let (root, garden) = try vault()
+    let phoneWriter = VaultWriter(root: phoneRoot)
+    let choir = try phoneWriter.createFolder(named: "Choir", deviceID: phone, now: now)
+    let sameName = try folders(phoneRoot).first { $0.name == "Garden Club" }!
+    let map = try VaultWriter(root: root).adoptFolders([choir, sameName], existing: try folders(root), deviceID: phone, now: now)
+    #expect(map[sameName.id] == garden, "a folder of the same name in the vault is used")
+    let made = try #require(map[choir.id])
+    #expect(try folders(root).contains { $0.id == made && $0.name == "Choir" }, "one the vault lacks is made there")
+    #expect(try folders(root).count == 2)
+}
+
+@Test func onlyAnEmptyFolderIsRemoved() throws {
+    let (root, _) = try vault()
+    let writer = VaultWriter(root: root)
+    let empty = try writer.createFolder(named: "Choir", deviceID: phone, now: now)
+    let full = try writer.createFolder(named: "Pond", deviceID: phone, now: now)
+    try Data("keep".utf8).write(to: root.appendingPathComponent("Pond/notes.txt"))
+    try writer.removeEmptyFolder(empty.id)
+    try writer.removeEmptyFolder(full.id)
+    #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("Choir").path))
+    #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("Pond/notes.txt").path))
+}
