@@ -32,7 +32,7 @@ export async function continueRecording(
   const invoke = deps.invoke ?? (tauriInvoke as Invoke);
   const store = deps.store ?? window.sessionStorage;
   const info = await invoke<ContinueInfo>('api_continue_prepare', { meetingId });
-  const target: RecordTarget = { id: info.id, title: info.title, continue: true, kind: info.kind };
+  const target: RecordTarget = { id: info.id, title: info.title, continue: true, kind: info.kind, transcriptOnly: info.transcript_only };
   setRecordTarget(target, store);
   if (info.kind === THOUGHTS) requestThoughts(store);
   store.setItem('autoStartRecording', 'true');

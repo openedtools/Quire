@@ -199,7 +199,14 @@ pub async fn refinalize(pool: &SqlitePool, meeting_id: &str, roots: &[PathBuf], 
                 outcome.audio_state = "deleted".to_string();
             }
             DeleteResult::Pending => outcome.kept_because = Some("A file is in use; the audio is deleted when it is free".to_string()),
-            DeleteResult::Refused(_) => outcome.kept_because = Some("The recording is outside the recordings folder, so it was not deleted".to_string()),
+            DeleteResult::Refused(_) => {
+                outcome.kept_because = Some("The recording is outside the recordings folder, so it was not deleted".to_string());
+                // Kept means kept, as after a first recording: no deadline for the sweep to retry
+                sqlx::query("UPDATE meetings SET audio_retention = 'keep', audio_expires_at = NULL WHERE id = ?")
+                    .bind(meeting_id)
+                    .execute(pool)
+                    .await?;
+            }
         }
     }
     Ok(outcome)

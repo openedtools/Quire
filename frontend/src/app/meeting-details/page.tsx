@@ -287,7 +287,11 @@ function MeetingDetailsContent() {
     summaryData={meetingSummary}
     shouldAutoGenerate={shouldAutoGenerate}
     regenerate={continued}
-    onAutoGenerateComplete={() => setShouldAutoGenerate(false)}
+    onAutoGenerateComplete={() => {
+      setShouldAutoGenerate(false);
+      // Made again once: a reload of the page does not make it again
+      if (continued && meetingId) router.replace(`/meeting-details?id=${meetingId}`);
+    }}
     onMeetingUpdated={async () => {
       // Refetch meeting details to get updated title from backend
       await fetchMeetingDetails();

@@ -17,6 +17,8 @@ export interface RecordTarget {
   /** Continue recording: the recording is added to this finished meeting as a new part */
   continue?: boolean;
   kind?: string | null;
+  /** The continued meeting is transcript only, so this recording is too */
+  transcriptOnly?: boolean;
 }
 
 type Invoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;

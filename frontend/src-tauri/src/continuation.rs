@@ -14,12 +14,58 @@ use tauri::{AppHandle, Runtime};
 
 use crate::api::TranscriptSegment;
 
-/// The next recording to start is transcript only, whatever Settings says: set when a
-/// transcript-only meeting is continued, used once.
+/// The recording being started is transcript only, whatever Settings says: a transcript-only
+/// meeting is being continued. Set by the start command for the length of that call only, so it
+/// can never reach a later recording.
 static NEXT_TRANSCRIPT_ONLY: AtomicBool = AtomicBool::new(false);
 
 pub fn take_next_transcript_only() -> bool {
     NEXT_TRANSCRIPT_ONLY.swap(false, Ordering::SeqCst)
+}
+
+/// Held by the start command: sets the override when asked, and clears it when the command ends,
+/// however it ends.
+pub struct ForceTranscriptOnly;
+
+impl ForceTranscriptOnly {
+    pub fn set(on: bool) -> Self {
+        NEXT_TRANSCRIPT_ONLY.store(on, Ordering::SeqCst);
+        ForceTranscriptOnly
+    }
+}
+
+impl Drop for ForceTranscriptOnly {
+    fn drop(&mut self) {
+        NEXT_TRANSCRIPT_ONLY.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Retranscription replaces every line from the audio file, so it is refused for a continued
+/// meeting, whose file may not hold every part (silence, or a part kept apart).
+pub async fn refuse_retranscription(pool: &SqlitePool, meeting_id: &str) -> Result<(), String> {
+    let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM meeting_parts WHERE meeting_id = ?")
+        .bind(meeting_id)
+        .fetch_one(pool)
+        .await
+        .map_err(|e| e.to_string())?;
+    if n > 0 {
+        return Err("This meeting was continued, so it cannot be retranscribed: that would replace the lines of every part from one audio file.".into());
+    }
+    Ok(())
+}
+
+/// Speaker detection reads voices from the audio file; it is refused when the file does not hold
+/// every line's voice (silence stood in for deleted audio, or a part's audio is kept apart).
+pub async fn refuse_detection(pool: &SqlitePool, meeting_id: &str) -> Result<(), String> {
+    let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM meeting_parts WHERE meeting_id = ? AND (silence_before = 1 OR joined = 0)")
+        .bind(meeting_id)
+        .fetch_one(pool)
+        .await
+        .map_err(|e| e.to_string())?;
+    if n > 0 {
+        return Err("Part of this continued meeting's audio is no longer there, so speakers cannot be detected from it. Name them from the speaker labels instead.".into());
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -62,11 +108,9 @@ pub async fn info(pool: &SqlitePool, meeting_id: &str) -> Result<ContinueInfo, S
     Ok(ContinueInfo { id: meeting_id.to_string(), title, kind, transcript_only: mode.as_deref() == Some("transcript_only") })
 }
 
-/// Gets the next recording ready to continue `meeting_id`.
+/// Checks `meeting_id` can be continued; the window passes `transcript_only` to the start command.
 pub async fn prepare(pool: &SqlitePool, meeting_id: &str) -> Result<ContinueInfo, String> {
-    let info = info(pool, meeting_id).await?;
-    NEXT_TRANSCRIPT_ONLY.store(info.transcript_only, Ordering::SeqCst);
-    Ok(info)
+    info(pool, meeting_id).await
 }
 
 pub async fn parts(pool: &SqlitePool, meeting_id: &str) -> Result<Vec<MeetingPart>, String> {
@@ -84,7 +128,7 @@ pub async fn latest(pool: &SqlitePool) -> Result<Option<ContinueInfo>, String> {
     let row: Option<(String,)> = sqlx::query_as(
         "SELECT m.id FROM meetings m
          WHERE m.folder_path IS NOT NULL AND EXISTS (SELECT 1 FROM transcripts t WHERE t.meeting_id = m.id)
-         ORDER BY m.updated_at DESC LIMIT 1",
+         ORDER BY COALESCE((SELECT MAX(p.started_at) FROM meeting_parts p WHERE p.meeting_id = m.id), m.created_at) DESC LIMIT 1",
     )
     .fetch_optional(pool)
     .await
@@ -95,21 +139,21 @@ pub async fn latest(pool: &SqlitePool) -> Result<Option<ContinueInfo>, String> {
     }
 }
 
-/// Where the meeting's timeline ends: the length of its audio when that is still kept, otherwise
-/// the end of its last line.
-async fn timeline_end(pool: &SqlitePool, meeting_id: &str, earlier_audio: Option<&Path>) -> f64 {
-    if let Some(path) = earlier_audio {
-        let path = path.to_path_buf();
-        if let Ok(Some(seconds)) = tokio::task::spawn_blocking(move || audio_seconds(&path)).await {
-            return seconds;
-        }
-    }
+/// The length of the meeting's audio file, when it is kept and readable.
+async fn audio_length(earlier_audio: Option<&Path>) -> Option<f64> {
+    let path = earlier_audio?.to_path_buf();
+    tokio::task::spawn_blocking(move || audio_seconds(&path)).await.ok().flatten()
+}
+
+/// Where the meeting's timeline ends: the later of its audio's end and its last line's end, so a
+/// new part never starts before lines already there.
+async fn timeline_end(pool: &SqlitePool, meeting_id: &str, audio_seconds: Option<f64>) -> f64 {
     let (end,): (Option<f64>,) = sqlx::query_as("SELECT MAX(COALESCE(audio_end_time, audio_start_time)) FROM transcripts WHERE meeting_id = ?")
         .bind(meeting_id)
         .fetch_one(pool)
         .await
         .unwrap_or((None,));
-    end.unwrap_or(0.0).max(0.0)
+    end.unwrap_or(0.0).max(audio_seconds.unwrap_or(0.0)).max(0.0)
 }
 
 /// Adds the lines of a new part to the meeting, `offset_s` seconds on, and records the part.
@@ -159,38 +203,63 @@ pub async fn save<R: Runtime>(app: &AppHandle<R>, pool: &SqlitePool, meeting_id:
         .map_err(|e| e.to_string())?;
     let earlier_folder = PathBuf::from(folder.0.unwrap_or_default());
     let earlier_audio = (folder.1 == "present").then(|| crate::audio::retranscription::find_audio_file(&earlier_folder).ok()).flatten();
-    let offset = (timeline_end(pool, meeting_id, earlier_audio.as_deref()).await * 100.0).round() / 100.0;
+    let audio_len = audio_length(earlier_audio.as_deref()).await;
+    let offset = (timeline_end(pool, meeting_id, audio_len).await * 100.0).round() / 100.0;
     let now = Utc::now();
     let part = add_lines(pool, meeting_id, lines, offset, now).await.map_err(|e| e.to_string())?;
+    let roots = crate::retention::commands::roots(app).await;
+    // The sweep must not delete the meeting's audio while it is being joined: its old deadline is
+    // held until refinalize sets the new one
+    let _ = sqlx::query("UPDATE meetings SET audio_expires_at = NULL WHERE id = ?").bind(meeting_id).execute(pool).await;
 
     let mut notice = None;
+    let (mut joined, mut silence_before, mut kept_apart) = (true, false, None::<String>);
     if let Some(part_folder) = part_folder.map(PathBuf::from).filter(|p| p != &earlier_folder) {
         let part_audio = crate::audio::retranscription::find_audio_file(&part_folder).ok();
-        let joined = match (meeting.transcript_only, part_audio) {
+        let result = match (meeting.transcript_only, part_audio) {
             (false, Some(part_audio)) => {
+                // With the earlier audio kept, any gap up to the last line is silence; without it,
+                // silence stands in for all of it
                 let (earlier, into) = (earlier_audio.clone(), earlier_folder.clone());
-                tokio::task::spawn_blocking(move || join_into(&into, earlier.as_deref(), offset, &part_audio))
+                let silence = match audio_len {
+                    Some(len) => (offset - len).max(0.0),
+                    None => offset,
+                };
+                silence_before = earlier.is_none() && offset > 0.0;
+                tokio::task::spawn_blocking(move || join_into(&into, earlier.as_deref(), silence, &part_audio))
                     .await
                     .unwrap_or_else(|e| Err(e.to_string()))
             }
             // Transcript only, or nothing recorded: no audio to keep
             _ => Ok(()),
         };
-        match joined {
+        match result {
             Ok(()) => {
-                // The new part's own folder held only this recording; it is gone once joined
-                if part_folder.parent() == earlier_folder.parent() && part_folder.parent().is_some() {
+                // The part's own folder is removed only when it is safe: inside a recordings
+                // folder, no meeting's own folder, and no unmerged audio pieces left in it
+                if removable_part_folder(pool, &part_folder, &roots).await {
                     let _ = std::fs::remove_dir_all(&part_folder);
                 }
             }
             Err(e) => {
                 log::warn!("Continue recording: the audio of meeting {} could not be joined: {}", meeting_id, crate::summary::auto_name::error_kind(&e));
+                joined = false;
+                kept_apart = Some(part_folder.to_string_lossy().to_string());
                 notice = Some("The new part's audio could not be joined to the meeting's, so it is kept in its own folder. The transcript is complete.".to_string());
             }
         }
     }
+    let _ = sqlx::query("UPDATE meeting_parts SET joined = ?, silence_before = ?, part_folder = ? WHERE meeting_id = ? AND part = ?")
+        .bind(joined as i64)
+        .bind(silence_before as i64)
+        .bind(&kept_apart)
+        .bind(meeting_id)
+        .bind(part)
+        .execute(pool)
+        .await;
+    // Soniox's speaker numbers belong to this part's own times; they are not used here
+    crate::audio::transcription::soniox::clear_labels();
 
-    let roots = crate::retention::commands::roots(app).await;
     match crate::retention::sweep::refinalize(pool, meeting_id, &roots, now).await {
         Ok(outcome) => {
             if let Some(why) = outcome.kept_because {
@@ -201,6 +270,19 @@ pub async fn save<R: Runtime>(app: &AppHandle<R>, pool: &SqlitePool, meeting_id:
     }
     crate::markdown_export::schedule(pool, meeting_id, crate::markdown_export::CHANGE_DELAY);
     Ok(ContinueSaved { meeting_id: meeting_id.to_string(), part, offset_s: offset, notice })
+}
+
+/// A part's own folder may go once its audio is joined: it must be inside a recordings folder,
+/// not any meeting's folder, and hold no audio pieces that were never merged.
+async fn removable_part_folder(pool: &SqlitePool, folder: &Path, roots: &[PathBuf]) -> bool {
+    let inside = roots.iter().any(|root| folder.starts_with(root) && folder != root.as_path());
+    let (used,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM meetings WHERE folder_path = ?")
+        .bind(folder.to_string_lossy().to_string())
+        .fetch_one(pool)
+        .await
+        .unwrap_or((1,));
+    let unmerged = std::fs::read_dir(folder.join(".checkpoints")).map(|d| d.flatten().any(|e| e.path().extension().is_some_and(|x| x == "mp4"))).unwrap_or(false);
+    inside && used == 0 && !unmerged
 }
 
 // ===================================================================== audio
@@ -244,28 +326,31 @@ fn audio_seconds(file: &Path) -> Option<f64> {
     describe(file).as_deref().and_then(parse_duration)
 }
 
-/// Joins the meeting's audio (or, when it is gone, `silence_s` seconds of silence) with the new
-/// part's, into the meeting's folder as `audio.mp4`, replacing the earlier file only once the
-/// joined one is written.
+/// Joins the meeting's audio (if kept), then `silence_s` seconds of silence (for audio already
+/// deleted, or a gap up to the last line), then the new part's, into the meeting's folder as
+/// `audio.mp4`, replacing the earlier file only once the joined one is written.
 fn join_into(folder: &Path, earlier: Option<&Path>, silence_s: f64, part: &Path) -> Result<(), String> {
     let (rate, layout) = earlier.or(Some(part)).and_then(describe).as_deref().and_then(parse_format).unwrap_or((48_000, "mono".into()));
     let format = format!("aformat=sample_fmts=fltp:sample_rates={rate}:channel_layouts={layout}");
     let out = folder.join("audio.joining.mp4");
     let mut command = ffmpeg()?;
     command.arg("-hide_banner").arg("-y");
-    match earlier {
-        Some(earlier) => {
-            command.arg("-i").arg(earlier);
-        }
-        None => {
-            command.args(["-f", "lavfi", "-t", &format!("{:.2}", silence_s.max(0.01)), "-i", &format!("anullsrc=r={rate}:cl={layout}")]);
-        }
+    let mut inputs = 0;
+    if let Some(earlier) = earlier {
+        command.arg("-i").arg(earlier);
+        inputs += 1;
     }
+    if silence_s >= 0.05 || earlier.is_none() {
+        command.args(["-f", "lavfi", "-t", &format!("{:.2}", silence_s.max(0.01)), "-i", &format!("anullsrc=r={rate}:cl={layout}")]);
+        inputs += 1;
+    }
+    command.arg("-i").arg(part);
+    inputs += 1;
+    let labels: String = (0..inputs).map(|i| format!("[{i}:a]{format}[a{i}];")).collect();
+    let chain: String = (0..inputs).map(|i| format!("[a{i}]")).collect();
     command
-        .arg("-i")
-        .arg(part)
         .arg("-filter_complex")
-        .arg(format!("[0:a]{format}[a0];[1:a]{format}[a1];[a0][a1]concat=n=2:v=0:a=1[out]"))
+        .arg(format!("{labels}{chain}concat=n={inputs}:v=0:a=1[out]"))
         .args(["-map", "[out]", "-c:a", "aac", "-b:a", "96k"])
         .arg(&out);
     let result = command.output().map_err(|e| e.to_string())?;
@@ -274,7 +359,10 @@ fn join_into(folder: &Path, earlier: Option<&Path>, silence_s: f64, part: &Path)
         return Err(format!("FFmpeg join failed: {}", String::from_utf8_lossy(&result.stderr).lines().last().unwrap_or("")));
     }
     let target = folder.join("audio.mp4");
-    std::fs::rename(&out, &target).map_err(|e| e.to_string())?;
+    if let Err(e) = std::fs::rename(&out, &target) {
+        let _ = std::fs::remove_file(&out);
+        return Err(e.to_string());
+    }
     // An earlier file under another name is replaced by the joined one
     if let Some(earlier) = earlier.filter(|e| *e != target.as_path()) {
         let _ = std::fs::remove_file(earlier);
@@ -332,10 +420,17 @@ mod tests {
     }
 
     #[test]
-    fn the_transcript_only_override_is_used_once() {
-        NEXT_TRANSCRIPT_ONLY.store(true, Ordering::SeqCst);
-        assert!(take_next_transcript_only());
-        assert!(!take_next_transcript_only());
+    fn the_transcript_only_override_lasts_only_for_the_start_command() {
+        {
+            let _held = ForceTranscriptOnly::set(true);
+            assert!(take_next_transcript_only());
+            assert!(!take_next_transcript_only(), "used once");
+        }
+        {
+            // A start that fails before reading it: the override still ends with the command
+            let _held = ForceTranscriptOnly::set(true);
+        }
+        assert!(!take_next_transcript_only(), "a later recording is never transcript only by mistake");
     }
 
     async fn pool() -> SqlitePool {
@@ -360,6 +455,8 @@ mod tests {
     async fn a_new_part_follows_the_earlier_lines_on_one_timeline() {
         let pool = pool().await;
         let end = timeline_end(&pool, "m1", None).await;
+        assert_eq!(timeline_end(&pool, "m1", Some(30.0)).await, 44.0, "never before a line already there");
+        assert_eq!(timeline_end(&pool, "m1", Some(50.0)).await, 50.0, "the end of the audio when it is later");
         assert_eq!(end, 44.0, "without audio, the end of the last line");
         let now = Utc::now();
         let part = add_lines(&pool, "m1", &[line("And the shed keys.", 0.4), line("That is all.", 6.0)], end, now).await.unwrap();
@@ -388,13 +485,23 @@ mod tests {
         let info = prepare(&pool, "m1").await.unwrap();
         assert_eq!(info.kind.as_deref(), Some("thoughts"));
         assert!(!info.transcript_only);
-        assert!(!take_next_transcript_only());
         assert!(prepare(&pool, "notes").await.is_err(), "a notes-only meeting has no recording to continue");
         assert!(prepare(&pool, "gone").await.is_err());
         sqlx::query("UPDATE meetings SET mode = 'transcript_only' WHERE id = 'm1'").execute(&pool).await.unwrap();
         assert!(prepare(&pool, "m1").await.unwrap().transcript_only);
-        assert!(take_next_transcript_only(), "the next recording is transcript only too");
+        assert!(!take_next_transcript_only(), "preparing alone never changes a recording");
         assert_eq!(latest(&pool).await.unwrap().map(|m| m.id), Some("m1".to_string()));
+    }
+
+    #[tokio::test]
+    async fn a_continued_meeting_is_never_retranscribed_and_detection_needs_all_its_audio() {
+        let pool = pool().await;
+        assert!(refuse_retranscription(&pool, "m1").await.is_ok());
+        let part = add_lines(&pool, "m1", &[line("x", 0.0)], 44.0, Utc::now()).await.unwrap();
+        assert!(refuse_retranscription(&pool, "m1").await.is_err(), "it would replace every part's lines");
+        assert!(refuse_detection(&pool, "m1").await.is_ok(), "joined audio holds every voice");
+        sqlx::query("UPDATE meeting_parts SET silence_before = 1 WHERE meeting_id = 'm1' AND part = ?").bind(part).execute(&pool).await.unwrap();
+        assert!(refuse_detection(&pool, "m1").await.is_err());
     }
 
     #[tokio::test]
@@ -429,6 +536,11 @@ mod tests {
         join_into(&dir, None, 4.0, &part).unwrap();
         let with_silence = audio_seconds(&dir.join("audio.mp4")).unwrap();
         assert!((with_silence - 6.0).abs() < 0.2, "silence and part is {with_silence} s");
+        // Earlier audio, a gap of silence up to the last line, then the part
+        let earlier = tone("e.mp4", 3);
+        join_into(&dir, Some(&earlier), 1.5, &part).unwrap();
+        let with_gap = audio_seconds(&dir.join("audio.mp4")).unwrap();
+        assert!((with_gap - 6.5).abs() < 0.25, "earlier, gap and part is {with_gap} s");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

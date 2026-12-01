@@ -22,6 +22,8 @@ interface TranscriptButtonGroupProps {
   meetingId?: string;
   meetingFolderPath?: string | null;
   onRefetchTranscripts?: () => Promise<void>;
+  /** The meeting was continued: Enhance would replace every part's lines from one file */
+  continued?: boolean;
 }
 
 
@@ -32,6 +34,7 @@ export function TranscriptButtonGroup({
   meetingId,
   meetingFolderPath,
   onRefetchTranscripts,
+  continued = false,
 }: TranscriptButtonGroupProps) {
   const { betaFeatures } = useConfig();
   const router = useRouter();
@@ -90,6 +93,7 @@ export function TranscriptButtonGroup({
               );
             }}
             disabled={recording.isRecording}
+            aria-label="Continue recording"
             title={recording.isRecording ? 'Another recording is running' : 'Record more onto this meeting'}
           >
             <Mic />
@@ -119,7 +123,7 @@ export function TranscriptButtonGroup({
           />
         )}
 
-        {betaFeatures.importAndRetranscribe && meetingId && meetingFolderPath && (
+        {betaFeatures.importAndRetranscribe && meetingId && meetingFolderPath && !continued && (
           <Button
             size="sm"
             variant="outline"

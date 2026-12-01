@@ -265,7 +265,8 @@ export function useRecordingStart(
             const result = await recordingService.startRecordingWithDevices(
               selectedDevices?.micDevice || null,
               selectedDevices?.systemDevice || null,
-              generatedMeetingTitle
+              generatedMeetingTitle,
+              target?.continue ? target.transcriptOnly === true : undefined
             );
             console.log('Auto-start backend recording result:', result);
 

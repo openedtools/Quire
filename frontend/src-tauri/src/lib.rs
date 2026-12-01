@@ -367,7 +367,7 @@ async fn start_recording_with_devices<R: Runtime>(
     mic_device_name: Option<String>,
     system_device_name: Option<String>,
 ) -> Result<(), String> {
-    start_recording_with_devices_and_meeting(app, mic_device_name, system_device_name, None).await
+    start_recording_with_devices_and_meeting(app, mic_device_name, system_device_name, None, None).await
 }
 
 #[tauri::command]
@@ -376,8 +376,11 @@ async fn start_recording_with_devices_and_meeting<R: Runtime>(
     mic_device_name: Option<String>,
     system_device_name: Option<String>,
     meeting_name: Option<String>,
+    transcript_only: Option<bool>,
 ) -> Result<(), String> {
     log_info!("start_recording_with_devices_and_meeting - Mic: {:?}, System: {:?}", mic_device_name, system_device_name);
+    // Continuing a transcript-only meeting: this recording only, cleared when the command ends
+    let _force = continuation::ForceTranscriptOnly::set(transcript_only == Some(true));
 
     // Clone meeting_name for notification use later
     let meeting_name_for_notification = meeting_name.clone();

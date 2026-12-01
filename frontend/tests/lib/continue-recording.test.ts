@@ -33,7 +33,7 @@ describe('continueRecording', () => {
     });
     expect(calls).toEqual([['api_continue_prepare', { meetingId: 'meeting-1' }]]);
     expect(info.title).toBe('Pond thoughts');
-    expect(getRecordTarget(store)).toEqual({ id: 'meeting-1', title: 'Pond thoughts', continue: true, kind: 'thoughts' });
+    expect(getRecordTarget(store)).toEqual({ id: 'meeting-1', title: 'Pond thoughts', continue: true, kind: 'thoughts', transcriptOnly: false });
     expect(store.getItem('autoStartRecording')).toBe('true');
     expect(beginRecordingKind(store)).toBe('thoughts');
     expect(went).toBe('/');

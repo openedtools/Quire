@@ -90,12 +90,15 @@ export class RecordingService {
   async startRecordingWithDevices(
     micDeviceName: string | null,
     systemDeviceName: string | null,
-    meetingName: string
+    meetingName: string,
+    /** Continuing a transcript-only meeting: this recording saves no audio (2026-12-01) */
+    transcriptOnly?: boolean
   ): Promise<void> {
     return withStartTimeout(invoke('start_recording_with_devices_and_meeting', {
       micDeviceName,
       systemDeviceName,
-      meetingName
+      meetingName,
+      transcriptOnly: transcriptOnly ?? null,
     }));
   }
 

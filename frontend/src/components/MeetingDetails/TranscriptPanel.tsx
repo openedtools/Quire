@@ -92,6 +92,7 @@ export function TranscriptPanel({
         <HideTranscriptButton />
         <div className="min-w-0 flex-1">
         <TranscriptButtonGroup
+          continued={parts.length > 0}
           transcriptCount={usePagination ? (totalCount ?? convertedSegments.length) : (transcripts?.length || 0)}
           onCopyTranscript={onCopyTranscript}
           onOpenMeetingFolder={onOpenMeetingFolder}
