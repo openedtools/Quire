@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Builds the Mac and Windows installers from the current commit and publishes them as the latest
-# GitHub release, with stable file names so these links always fetch the newest build:
+# GitHub release. Each release has its own version number (set with
+# `node frontend/scripts/lint/versions.mjs set 0.5.0` and committed first): the tag is v0.5.0, the
+# release is titled "Quire 0.5.0", and the installers are named with it:
+#   Quire-0.5.0-mac-arm64.dmg and Quire-0.5.0-windows-x64-setup.exe
+# Copies with fixed names are attached too, so these links always fetch the newest build:
 #   https://github.com/openedtools/Quire/releases/latest/download/Quire-mac-arm64.dmg
 #   https://github.com/openedtools/Quire/releases/latest/download/Quire-windows-x64-setup.exe
 # The release also carries FFmpeg's licence, its matching source code and build notes, because
@@ -27,8 +31,17 @@ if [ -z "$(git branch -r --contains "$commit")" ]; then
   echo "Push $short first: the release tag points at a commit on GitHub." >&2
   exit 1
 fi
+(cd frontend && node scripts/lint/versions.mjs)
 version="$(node -p "require('./frontend/src-tauri/tauri.conf.json').version")"
-tag="quire-v$version-$short"
+tag="v$version"
+# A version is released once: the number must be raised for a new release
+if git rev-parse -q --verify "refs/tags/$tag" >/dev/null || [ -n "$(git ls-remote --tags origin "refs/tags/$tag")" ]; then
+  echo "Version $version is already released (tag $tag). Raise it first:" >&2
+  echo "  node frontend/scripts/lint/versions.mjs set <new version>, then commit and push." >&2
+  exit 1
+fi
+mac_name="Quire-$version-mac-arm64.dmg"
+win_name="Quire-$version-windows-x64-setup.exe"
 for f in ffmpeg-8.0.tar.xz ffmpeg-8.0.1.tar.xz; do
   [ -f "$FFMPEG_SRC/$f" ] || { echo "Missing $FFMPEG_SRC/$f (download it from https://ffmpeg.org/releases/)" >&2; exit 1; }
 done
@@ -53,8 +66,11 @@ env -u RUSTFLAGS -u CXXFLAGS QUIRE_WIN_TARGET_DIR="$WIN_TARGET_DIR" frontend/scr
 out="$HOME/Developer/cargo-target/release/$tag"
 rm -rf "$out"
 mkdir -p "$out"
-cp "$(ls "$MAC_TARGET_DIR"/release/bundle/dmg/*.dmg)" "$out/Quire-mac-arm64.dmg"
-cp "$(ls "$WIN_TARGET_DIR"/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe)" "$out/Quire-windows-x64-setup.exe"
+cp "$(ls "$MAC_TARGET_DIR"/release/bundle/dmg/*.dmg)" "$out/$mac_name"
+cp "$(ls "$WIN_TARGET_DIR"/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe)" "$out/$win_name"
+# The fixed-name copies the "latest" links point at
+cp "$out/$mac_name" "$out/Quire-mac-arm64.dmg"
+cp "$out/$win_name" "$out/Quire-windows-x64-setup.exe"
 cp "$FFMPEG_SRC/ffmpeg-8.0.tar.xz" "$out/ffmpeg-8.0-source.tar.xz"
 cp "$FFMPEG_SRC/ffmpeg-8.0.1.tar.xz" "$out/ffmpeg-8.0.1-source.tar.xz"
 tar -xJOf "$FFMPEG_SRC/ffmpeg-8.0.tar.xz" ffmpeg-8.0/COPYING.GPLv2 > "$out/FFMPEG-LICENSE-GPLv2.txt"
@@ -63,10 +79,10 @@ mac_config="$(frontend/src-tauri/binaries/ffmpeg-aarch64-apple-darwin -version 2
 
 # Refuse to publish an installer that still names this computer's home folder
 leak_check="$(mktemp -d)"
-hdiutil attach -quiet -readonly -nobrowse -mountpoint "$leak_check/mac" "$out/Quire-mac-arm64.dmg"
+hdiutil attach -quiet -readonly -nobrowse -mountpoint "$leak_check/mac" "$out/$mac_name"
 mac_leaks="$(find "$leak_check/mac" -type f -perm +111 -exec strings {} \; 2>/dev/null | grep -c "$HOME" || true)"
 hdiutil detach -quiet "$leak_check/mac"
-7zz x -y -o"$leak_check/win" "$out/Quire-windows-x64-setup.exe" >/dev/null
+7zz x -y -o"$leak_check/win" "$out/$win_name" >/dev/null
 win_leaks="$(find "$leak_check/win" -type f \( -name '*.exe' -o -name '*.dll' \) -exec strings {} \; 2>/dev/null | grep -c "$HOME" || true)"
 rm -rf "$leak_check"
 if [ "$mac_leaks" != "0" ] || [ "$win_leaks" != "0" ]; then
@@ -80,13 +96,13 @@ FFmpeg in Quire
 Quire runs FFmpeg as a separate program for audio conversion. Quire's own code is under the MIT
 licence; FFmpeg is not part of it and keeps its own licence. FFmpeg is a trademark of Fabrice Bellard.
 
-Mac installer (Quire-mac-arm64.dmg)
+Mac installer ($mac_name)
   FFmpeg 8.0, a third-party static build for Apple silicon, configured with --enable-gpl, so it is
   distributed under the GNU General Public License version 2 or later (FFMPEG-LICENSE-GPLv2.txt).
   Source code: ffmpeg-8.0-source.tar.xz (from https://ffmpeg.org/releases/).
   $mac_config
 
-Windows installer (Quire-windows-x64-setup.exe)
+Windows installer ($win_name)
   FFmpeg 8.0.1, the "essentials" build from https://www.gyan.dev/ffmpeg/builds/, distributed under the
   GNU General Public License version 3 (FFMPEG-LICENSE-GPLv3.txt).
   Source code: ffmpeg-8.0.1-source.tar.xz (from https://ffmpeg.org/releases/).
@@ -97,9 +113,10 @@ three years from this release, a copy of the complete corresponding source for e
 available on request: open an issue at https://github.com/openedtools/Quire/issues.
 EOF
 
-(cd "$out" && shasum -a 256 Quire-mac-arm64.dmg Quire-windows-x64-setup.exe ffmpeg-8.0-source.tar.xz ffmpeg-8.0.1-source.tar.xz > SHA256SUMS.txt)
+(cd "$out" && shasum -a 256 "$mac_name" "$win_name" Quire-mac-arm64.dmg Quire-windows-x64-setup.exe ffmpeg-8.0-source.tar.xz ffmpeg-8.0.1-source.tar.xz > SHA256SUMS.txt)
 
-previous="$(git tag --list 'quire-v*' --sort=-creatordate | head -1)"
+# The release before this one: tags are v0.5.0 and up; older ones were quire-v0.4.1-<commit>
+previous="$(git tag --list 'v[0-9]*' 'quire-v*' --sort=-creatordate | head -1)"
 if [ -n "$previous" ]; then
   changes="$(git log --format='- %s' "$previous..$commit")"
 else
@@ -112,11 +129,14 @@ else
 fi
 
 cat > "$out/NOTES.md" <<EOF
-Quire $version, built from commit $short on $(date -u +%Y-%m-%d).
+**Quire $version**, built from commit $short on $(date -u +%Y-%m-%d).
 
-**Downloads**
-- Mac (Apple silicon): Quire-mac-arm64.dmg
-- Windows (64-bit): Quire-windows-x64-setup.exe
+**Downloads** (the version is in the file name and shows in Quire, in the sidebar's foot and under About)
+- Mac (Apple silicon): $mac_name
+- Windows (64-bit): $win_name
+
+The same files without the version in the name (Quire-mac-arm64.dmg, Quire-windows-x64-setup.exe)
+are attached so the "latest" download links stay the same from release to release.
 
 Neither installer is code-signed. On a Mac, right-click Quire, choose Open, then Open again. On
 Windows, choose More info, then Run anyway. $windows_line
@@ -134,8 +154,8 @@ EOF
 
 echo "== Publishing $tag"
 gh release create "$tag" --repo openedtools/Quire --target "$commit" --latest \
-  --title "Quire $version ($short)" --notes-file "$out/NOTES.md" \
-  "$out/Quire-mac-arm64.dmg" "$out/Quire-windows-x64-setup.exe" "$out/SHA256SUMS.txt" \
+  --title "Quire $version" --notes-file "$out/NOTES.md" \
+  "$out/$mac_name" "$out/$win_name" "$out/Quire-mac-arm64.dmg" "$out/Quire-windows-x64-setup.exe" "$out/SHA256SUMS.txt" \
   "$out/FFMPEG-NOTICE.txt" "$out/FFMPEG-LICENSE-GPLv2.txt" "$out/FFMPEG-LICENSE-GPLv3.txt" \
   "$out/ffmpeg-8.0-source.tar.xz" "$out/ffmpeg-8.0.1-source.tar.xz"
 git fetch -q --tags origin
