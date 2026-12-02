@@ -240,6 +240,14 @@ struct RootView: View {
         }
         .tint(Theme.accentStrong)
         .environment(continueRequest)
+        .onChange(of: continueRequest.recordFolderID) { _, id in
+            guard let id else { return }
+            continueRequest.recordFolderID = nil
+            // The folder becomes the one used last, so the one-tap record (or the options, the
+            // first time) files the meeting there
+            UserDefaults.standard.set(id, forKey: lastFolderKey)
+            record()
+        }
         .onChange(of: continueRequest.meetingID) { _, id in
             guard let id else { return }
             continueRequest.meetingID = nil
@@ -385,7 +393,7 @@ struct HomeView: View {
                 // Folders made on this iPhone before a vault folder is chosen
                 ForEach(vault.folders, id: \.id) { folder in
                     NavigationLink {
-                        MeetingList(title: folder.name, meetings: newestFirst(vault.meetings(in: folder.id)))
+                        MeetingList(title: folder.name, meetings: newestFirst(vault.meetings(in: folder.id)), folderID: folder.id)
                     } label: {
                         FolderRow(name: folder.name, count: vault.meetings(in: folder.id).count)
                     }
@@ -411,7 +419,7 @@ struct HomeView: View {
             VStack(spacing: 10) {
                 ForEach(vault.contents.folders, id: \.id) { folder in
                     NavigationLink {
-                        MeetingList(title: folder.name, meetings: vault.meetings(in: folder.id))
+                        MeetingList(title: folder.name, meetings: vault.meetings(in: folder.id), folderID: folder.id)
                     } label: {
                         FolderRow(name: folder.name, count: vault.meetings(in: folder.id).count)
                     }
@@ -481,7 +489,7 @@ struct MeetingsView: View {
                     Section {
                         ForEach(vault.folders, id: \.id) { folder in
                             NavigationLink {
-                                MeetingList(title: folder.name, meetings: newestFirst(vault.meetings(in: folder.id)))
+                                MeetingList(title: folder.name, meetings: newestFirst(vault.meetings(in: folder.id)), folderID: folder.id)
                             } label: {
                                 LabeledContent {
                                     Text("\(vault.meetings(in: folder.id).count)").foregroundStyle(Theme.inkMuted)
@@ -591,11 +599,22 @@ struct MeetingRow: View {
 struct MeetingList: View {
     let title: String
     let meetings: [VaultMeeting]
+    /// A folder of the vault or of this iPhone: a button starts a new meeting filed in it
+    var folderID: String? = nil
+    @Environment(ContinueRequest.self) private var request
     var body: some View {
         List(meetings) { MeetingRow(meeting: $0) }
         .scrollContentBackground(.hidden)
         .background(Theme.paper)
         .navigationTitle(title)
+        .toolbar {
+            if let folderID {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { request.recordFolderID = folderID } label: { Image(systemName: "mic.badge.plus") }
+                        .accessibilityLabel("New meeting in \(title)")
+                }
+            }
+        }
         .overlay {
             if meetings.isEmpty { ContentUnavailableView("No meetings", systemImage: "doc.text", description: Text("Meetings from the desktop vault appear here.")) }
         }
@@ -977,6 +996,8 @@ struct SettingsView: View {
 @MainActor @Observable
 final class ContinueRequest {
     var meetingID: String?
+    /// "New meeting in <folder>": the root view starts a recording filed in this folder
+    var recordFolderID: String?
 }
 
 /// "Continued at 14:05" above the first line of each continued part.

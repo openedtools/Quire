@@ -73,4 +73,20 @@ final class MeetingsUITests: XCTestCase {
         shot.lifetime = .keepAlways
         add(shot)
     }
+
+    // New meeting in a folder (F-NM-8, AC-NM-5)
+    @MainActor func testAFolderHasANewMeetingButtonThatFilesTheRecordingThere() {
+        let app = launch()
+        app.tabBars.buttons["Meetings"].tap()
+        app.buttons.containing(.staticText, identifier: "Garden Club").firstMatch.tap()
+        let new = app.buttons["New meeting in Garden Club"]
+        XCTAssertTrue(new.waitForExistence(timeout: 5))
+        new.tap()
+        // First run: the options open, with this folder chosen
+        XCTAssertTrue(app.buttons["Save in, Garden Club"].waitForExistence(timeout: 5))
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "new-meeting-in-folder"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
 }
