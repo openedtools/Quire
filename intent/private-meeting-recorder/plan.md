@@ -861,6 +861,13 @@ Status: approved by the owner on 2026-11-30 at the plan gate, UP1 to UP4 as reco
 * The Mac may still ask for microphone and screen and system audio permission after each update (ad-hoc signing); only an Apple Developer ID, which shows a name, would stop that.
 * A bad release reaches every app that updates; the guard is the version check, the full verify before release, and "Not now" in the dialog.
 
+### What was built (2026-12-02)
+Done as U1 to U4 on one branch, UP1 to UP4 as recommended, with two changes to the plan above. The key password is a random one made by the script that generated the key, kept in `~/.config/quire/updater.pass` (mode 600) beside the key, so no one types it; back up both files together. And the first updater release is the next one after 0.7.2 (0.8.0), not 0.5.0, because versions had already moved on.
+* Updater and process plugins (desktop only), the public key, the single endpoint (`https://github.com/openedtools/Quire/releases/latest/download/latest.json`), Windows passive install.
+* About: Check for updates, release notes, Install and restart, Not now, the automatic switch (off), blocked during a recording. `AutoUpdateCheck` runs the once-a-day check only when the switch is on.
+* `release.sh` refuses to run without the key, builds signed update files, writes `latest.json` with `scripts/make-latest-json.mjs`, and checks it for the home folder.
+* Still to do by hand: install the first updater release once (the prompts appear then), then publish the next version and press Check for updates on the PC and the Mac.
+
 ## Deviations from this plan (recorded as the work proceeds)
 
 | WP | Plan said | What was done | Why |

@@ -49,6 +49,15 @@ for f in ffmpeg-8.0.tar.xz ffmpeg-8.0.1.tar.xz; do
   [ -f "$FFMPEG_SRC/$f" ] || { echo "Missing $FFMPEG_SRC/$f (download it from https://ffmpeg.org/releases/)" >&2; exit 1; }
 done
 
+# Installed apps accept an update only when it is signed with this key (plan Phase U, UP2).
+# The key and its password live outside the repository.
+UPDATER_KEY="$HOME/.config/quire/updater.key"
+UPDATER_PASS="$HOME/.config/quire/updater.pass"
+[ -f "$UPDATER_KEY" ] && [ -f "$UPDATER_PASS" ] || { echo "Missing the update signing key ($UPDATER_KEY and $UPDATER_PASS). Make it once with frontend/scripts/updater-key.sh." >&2; exit 1; }
+export TAURI_SIGNING_PRIVATE_KEY_PATH="$UPDATER_KEY"
+TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat "$UPDATER_PASS")"
+export TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+
 BREW="$(brew --prefix)"
 export PATH="$BREW/opt/rustup/bin:$HOME/.cargo/bin:$PATH"
 # Binaries must not carry this computer's home folder (it names the owner)
@@ -79,6 +88,13 @@ win_built="$(ls "$WIN_TARGET_DIR"/x86_64-pc-windows-msvc/release/bundle/nsis/Qui
 [ -n "$mac_built" ] && [ -n "$win_built" ] || { echo "No Quire $version installer found in the build folders (Mac: '$mac_built', Windows: '$win_built')." >&2; exit 1; }
 cp "$mac_built" "$out/$mac_name"
 cp "$win_built" "$out/$win_name"
+# The update files: the Mac app packed as a tarball and the Windows installer itself, each with its signature
+mac_update_name="Quire-$version-mac-arm64.app.tar.gz"
+mac_update_built="$MAC_TARGET_DIR/release/bundle/macos/Quire.app.tar.gz"
+[ -f "$mac_update_built" ] && [ -f "$mac_update_built.sig" ] && [ -f "$win_built.sig" ] || { echo "Missing the signed update files (is createUpdaterArtifacts on and the key set?): $mac_update_built(.sig), $win_built.sig" >&2; exit 1; }
+cp "$mac_update_built" "$out/$mac_update_name"
+cp "$mac_update_built.sig" "$out/$mac_update_name.sig"
+cp "$win_built.sig" "$out/$win_name.sig"
 # The fixed-name copies the "latest" links point at
 cp "$out/$mac_name" "$out/Quire-mac-arm64.dmg"
 cp "$out/$win_name" "$out/Quire-windows-x64-setup.exe"
@@ -124,7 +140,7 @@ three years from this release, a copy of the complete corresponding source for e
 available on request: open an issue at https://github.com/openedtools/Quire/issues.
 EOF
 
-(cd "$out" && shasum -a 256 "$mac_name" "$win_name" Quire-mac-arm64.dmg Quire-windows-x64-setup.exe ffmpeg-8.0-source.tar.xz ffmpeg-8.0.1-source.tar.xz > SHA256SUMS.txt)
+(cd "$out" && shasum -a 256 "$mac_name" "$win_name" "$mac_update_name" Quire-mac-arm64.dmg Quire-windows-x64-setup.exe ffmpeg-8.0-source.tar.xz ffmpeg-8.0.1-source.tar.xz > SHA256SUMS.txt)
 
 # The release before this one: tags are v0.5.0 and up; older ones were quire-v0.4.1-<commit>
 previous="$(git tag --list 'v[0-9]*' 'quire-v*' --sort=-creatordate | head -1)"
@@ -149,6 +165,10 @@ cat > "$out/NOTES.md" <<EOF
 The same files without the version in the name (Quire-mac-arm64.dmg, Quire-windows-x64-setup.exe)
 are attached so the "latest" download links stay the same from release to release.
 
+From this version on, Quire can update itself: open About and press Check for updates (the first
+install of this version is still by hand, and an update that Quire downloads itself shows no
+security prompt).
+
 Neither installer is code-signed. On a Mac, right-click Quire, choose Open, then Open again. On
 Windows, choose More info, then Run anyway. $windows_line
 
@@ -163,6 +183,10 @@ under the GNU GPL; the FFmpeg licence, the matching source code and build notes 
 $changes
 EOF
 
+# What an installed Quire fetches to learn there is a newer version
+node frontend/scripts/make-latest-json.mjs "$version" "$out/NOTES.md" "$out/$mac_update_name" "$out/$mac_update_name.sig" "$out/$win_name" "$out/$win_name.sig" > "$out/latest.json"
+if grep -q "$HOME" "$out/latest.json"; then echo "Not publishing: latest.json names this computer's home folder." >&2; exit 1; fi
+
 if [ -n "${QUIRE_DRY_RUN:-}" ]; then
   echo "== Dry run: would publish $tag as \"Quire $version\" with:"
   ls -l "$out" | awk 'NR>1 {print "   " $5 "  " $9}'
@@ -174,6 +198,7 @@ echo "== Publishing $tag"
 gh release create "$tag" --repo openedtools/Quire --target "$commit" --latest \
   --title "Quire $version" --notes-file "$out/NOTES.md" \
   "$out/$mac_name" "$out/$win_name" "$out/Quire-mac-arm64.dmg" "$out/Quire-windows-x64-setup.exe" "$out/SHA256SUMS.txt" \
+  "$out/latest.json" "$out/$mac_update_name" "$out/$mac_update_name.sig" "$out/$win_name.sig" \
   "$out/FFMPEG-NOTICE.txt" "$out/FFMPEG-LICENSE-GPLv2.txt" "$out/FFMPEG-LICENSE-GPLv3.txt" \
   "$out/ffmpeg-8.0-source.tar.xz" "$out/ffmpeg-8.0.1-source.tar.xz"
 git fetch -q --tags origin

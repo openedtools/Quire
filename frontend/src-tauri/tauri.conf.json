@@ -62,6 +62,8 @@
                         "core:window:allow-set-title",
                         "core:window:allow-set-theme",
                         "store:default",
+                        "updater:default",
+                        "process:allow-restart",
                         "notification:default",
                         "notification:allow-is-permission-granted",
                         {
@@ -114,6 +116,18 @@
                 "sidebarImage": "icons/installer/sidebar.bmp"
             },
             "signCommand": "powershell -ExecutionPolicy Bypass -File scripts/sign-windows.ps1 -FilePath %1"
+        },
+        "createUpdaterArtifacts": true
+    },
+    "plugins": {
+        "updater": {
+            "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDcwQjlCMDM3RDE5RUExMwpSV1FUNmhsOUE1c0xCemZxblgyQUtLVW16V0FPNDJNMW5WTFNpK0NaRDc0Z0loVUhYQTJwZUhMNAo=",
+            "endpoints": [
+                "https://github.com/openedtools/Quire/releases/latest/download/latest.json"
+            ],
+            "windows": {
+                "installMode": "passive"
+            }
         }
     }
 }

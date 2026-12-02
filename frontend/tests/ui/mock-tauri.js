@@ -271,6 +271,10 @@
     'plugin:store|save': () => null,
     'plugin:store|keys': ({ rid }) => [...(stores.get(rid)?.keys() ?? [])],
     'plugin:store|entries': ({ rid }) => [...(stores.get(rid)?.entries() ?? [])],
+    // The updater (plan Phase U): a test sets window.__mockUpdate before the page loads to announce a newer version
+    'plugin:updater|check': () => (window.__mockUpdate ? { rid: 9001, currentVersion: '0.7.2', ...window.__mockUpdate } : null),
+    'plugin:updater|download_and_install': () => null,
+    'plugin:process|restart': () => null,
     'plugin:notification|is_permission_granted': () => true,
     'plugin:window|set_theme': () => null,
     'plugin:window|set_title': () => null,

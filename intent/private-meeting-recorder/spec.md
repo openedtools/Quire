@@ -138,6 +138,7 @@ Priority: M = must for this spec, S = should (deferrable at the gate), C = could
 7. **F-HK-7 (S)** Make the recordings folder a real setting: the recorder and the importer honour the saved preference (today they ignore it) and Settings gets a folder picker. New installs default to the app data folder (`recordings`). The picker warns when the chosen folder is inside OneDrive, iCloud Drive or Dropbox. Existing installs keep recording to `Music\meetily-recordings` until they choose otherwise (D3a).
 8. **F-HK-8 (S)** Verify the licence of the bundled Windows ffmpeg build (section 7, concern 17).
 9. **F-HK-9 (M)** Before the first run of a newer migration set, the app copies `meeting_minutes.sqlite` to a dated backup next to it, and keeps the last three backups. Migrations are one way, and a backup is the only downgrade path.
+10. **F-UP-1 (M)** Quire can update itself (Phase U, 2026-12-02), replacing the upstream updater F-HK-4 turned off. About has a Check for updates button and a switch, off by default, for one automatic check a day at start-up. A check fetches one small file (`latest.json`) from this repository's latest GitHub release and nothing else; nothing downloads before the person chooses Install and restart; installing is refused during a recording. Each update is signed with Quire's own key and the app accepts it only if the signature matches the public key built into it.
 
 ### 2.11 My notes (F-NOTE)
 Added after the A3 review on 2026-11-01, at the owner's request (modelled on how Granola combines your notes with the transcript).
@@ -436,7 +437,8 @@ All checks are run in Stage 4 and their output is pasted into the pull request. 
 | AC-MOD-8 | Graphics card on Windows | Tests and a check on a real PC | The graphics-card engine is chosen until it fails, then the processor engine; the Windows installer contains both; on a PC the card is used and summaries are faster, and on a PC without a Vulkan driver summaries still work |
 | AC-SYNC-8 | Sync screen | UI and filesystem tests | No file is written before the folder is chosen and confirmed; the disclosure shows before the first write; audio sync is off by default; Off and transcript-only recordings are never uploaded with audio sync on; turning sync off leaves files and stops writes; removing the app's vault files needs a separate confirmation |
 | AC-SYNC-9 | Never synced | Test over an exported vault | No voiceprint, key, model file or setting appears in any file |
-| AC-HK-5 | Dead code and updater | `rg` and build | Listed dead files are gone and the build passes; the updater plugin, dialog, About and tray entries are removed or disabled; no network call to the updater endpoint |
+| AC-HK-5 | Dead code and updater | `rg` and build | Listed dead files are gone and the build passes; the upstream updater plugin, key, dialog and endpoint are removed (Phase U later adds Quire's own updater, AC-UP-1); no call to the upstream project's endpoint |
+| AC-UP-1 | Built-in updater (F-UP-1) | Unit and UI tests with a mocked updater; network inventory | No update request is made unless the person presses Check for updates or turned on the automatic check (off by default; at most once a day); the only endpoint is this repository's latest release; a newer version shows its notes with Install and restart and Not now; installing is blocked during a recording; every update is checked against the public key built into the app |
 | AC-HK-6 | CLAUDE.md and hook | Review | CLAUDE.md is under one page with build, test, lint and a verify block; the hook blocks edits to existing test files when `LOCK_TESTS=1` is set (used for bug-fix tasks, so new tests can still be written in feature work) |
 | AC-HK-7 | Recordings folder | Tests | The recorder and the importer write to the saved preference; the picker warns for a path inside OneDrive, iCloud Drive or Dropbox; a new install defaults to the app data folder |
 | AC-HK-8 | ffmpeg licence | Run `ffmpeg -version` on the bundled binary | The result is recorded in the PR; if it is GPL, one of the three resolutions in concern 17 is applied |
@@ -537,6 +539,7 @@ Every requirement maps to at least one criterion. `scripts/check-traceability.mj
 | F-HK-1 | AC-ID-5 |
 | F-HK-2 | AC-HK-1 |
 | F-HK-3, F-HK-4 | AC-HK-5 |
+| F-UP-1 | AC-UP-1 |
 | F-HK-5 | AC-HK-2 |
 | F-HK-6 | AC-HK-6 |
 | F-HK-7 | AC-HK-7 |
