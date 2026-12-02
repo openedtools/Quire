@@ -132,6 +132,11 @@
     api_get_summary: ({ meetingId }) => (isEmpty(meetingId)
       ? { meeting_id: meetingId, status: 'idle', start: null, end: null, data: null, error: null, meetingName: null }
       : { meeting_id: meetingId, status: 'completed', start: 'a1', end: now, data: { markdown: summaryMarkdown }, error: null, meetingName: 'Weekly planning' }),
+    api_move_meeting_to_folder: ({ meetingId, folderId }) => {
+      const m = meetings.find((x) => x.id === meetingId);
+      if (m) m.folder_id = folderId;
+      return null;
+    },
     api_create_meeting: ({ title }) => {
       const id = `meeting-new-${nextId++}`;
       meetings.unshift({ id, title, folder_id: null, created_at: now, updated_at: now });

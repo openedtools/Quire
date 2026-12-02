@@ -816,6 +816,12 @@ Asked after trying 0.6.0: one sentence was often split into several lines, each 
 * Copy gains "Join into paragraphs" (on by default) for Copy and Copy notes + transcript.
 * Shared rules and cases: `docs/vault-fixtures/paragraphs.json`, read by both apps' tests. Requirement F-COPY-2, acceptance AC-COPY-2.
 
+## New meeting in a folder (the owner's request, 2026-12-02)
+
+Asked for while setting up for a call: start a new meeting directly inside an existing folder instead of dragging it there afterwards.
+* **Desktop:** a "+" on each folder row (shown on hover and on keyboard focus, like Rename and Delete) runs the existing New meeting flow, files the meeting in that folder, opens the folder and the meeting. Recording stays a separate, explicit step (the Record button in the meeting), so nothing records by surprise. Requirement F-NM-8, acceptance AC-NM-5.
+* **iPhone:** the same in the folder's menu (plan-ios.md IM).
+
 ## Deviations from this plan (recorded as the work proceeds)
 
 | WP | Plan said | What was done | Why |

@@ -54,7 +54,8 @@ interface SidebarContextType {
   setIsMeetingActive: (active: boolean) => void;
   handleRecordingToggle: () => void;
   /** Creates a meeting with no recording and opens it (spec F-NM-1). */
-  startNotesMeeting: () => Promise<void>;
+  /** Make a new meeting and open it; with a folder id it is filed there first (F-NM-8) */
+  startNotesMeeting: (folderId?: string) => Promise<void>;
   searchTranscripts: (query: string) => Promise<void>;
   searchResults: TranscriptSearchResult[];
   isSearching: boolean;
@@ -297,9 +298,11 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
     // The actual recording start/stop is handled in the Home component
   };
 
-  const startNotesMeeting = async () => {
+  const startNotesMeeting = async (folderId?: string) => {
     try {
       const meeting = await createNotesMeeting();
+      // Filed in the chosen folder; if that fails the meeting is kept, unfiled, and the move says why
+      if (folderId) await moveMeetingToFolder(meeting.id, folderId);
       await fetchMeetings();
       router.push(`/meeting-details?id=${meeting.id}&new=1`);
     } catch (error) {
