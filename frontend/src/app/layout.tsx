@@ -24,6 +24,7 @@ import { RetentionPrompts } from '@/components/RetentionPrompts'
 import { CloudNotice } from '@/components/CloudNotice'
 import { ModelNotice } from '@/components/ModelNotice'
 import { ConfirmHost } from '@/lib/confirm'
+import { AutoUpdateCheck } from '@/components/AutoUpdateCheck'
 import { ConsentReminder } from '@/components/ConsentReminder'
 import { FirstRunNotice } from '@/components/FirstRunNotice'
 import { loadBetaFeatures } from '@/types/betaFeatures'
@@ -289,6 +290,7 @@ export default function RootLayout({
           <ModelNotice />
           <ConfirmHost />
           <ConsentReminder />
+          <AutoUpdateCheck ready={onboardingCompleted && !showOnboarding} />
           <FirstRunNotice ready={onboardingCompleted && !showOnboarding} />
         </ThemeProvider>
       </body>

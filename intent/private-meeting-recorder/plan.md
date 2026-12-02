@@ -825,6 +825,49 @@ Asked for while setting up for a call: start a new meeting directly inside an ex
 * **Desktop:** a "+" on each folder row (shown on hover and on keyboard focus, like Rename and Delete) runs the existing New meeting flow, files the meeting in that folder, opens the folder and the meeting. Recording stays a separate, explicit step (the Record button in the meeting), so nothing records by surprise. Requirement F-NM-8, acceptance AC-NM-5.
 * **iPhone:** the same in the folder's menu (plan-ios.md IM).
 
+## Phase U. A built-in updater, so the security prompts appear only on the first install
+
+Status: approved by the owner on 2026-11-30 at the plan gate, UP1 to UP4 as recommended. Asked for after installing the Phase P release: Windows shows "Windows protected your PC" and needs "Run anyway" on every install, and the Mac needs right-click, Open. Desktop only (Mac and Windows). Branch `enhance/quire-phase-u`. Same rules: tests first, one commit per item, independent review, made-up fixtures only.
+
+### What the research found (shapes the plan)
+* The prompts come from the installers being unsigned and downloaded by a browser, which marks the file as coming from the internet (Windows Mark of the Web, the Mac quarantine attribute). A code-signing certificate would remove them, but every certificate shows the owner's verified legal name in the installer, which the no-personal-data rule forbids. Ruled out.
+* A file the app downloads itself is not marked by a browser. Tauri 2 (this app uses 2.6.2) has an official updater plugin that downloads a new build, checks its signature against a public key built into the app, installs it and restarts. Its signature uses a minisign key pair that names no one.
+* Phase K removed the upstream updater on purpose: it carried the upstream project's key and called the upstream endpoint (plan Phase K item 2; spec AC-HK-5 "no network call to the updater endpoint"). The spec's NF-1 says the app is offline by default: with sync and the cloud switch off, the only traffic is something the person starts, and every outbound call site carries a `// net:` tag (`scripts/lint/network.mjs`, AC-HK-3).
+* Releases (`frontend/scripts/release.sh`) build the Mac dmg and a Windows NSIS installer cross-built on the Mac, and publish them as the latest GitHub release under stable names. The version in `tauri.conf.json` has stayed 0.4.1 across releases; an updater compares versions, so every release must now raise it.
+* The Windows installer installs for the current user (NSIS default), so a quiet update needs no administrator prompt.
+* The Mac app is ad-hoc signed (`signingIdentity: "-"`). macOS ties microphone and screen and system audio permissions to the app's signature, which changes with every ad-hoc build, so it may ask for those permissions again after an update, as it does today after a manual install. The updater does not change that.
+
+### Decisions for you at this gate
+* **UP1. How checks happen (offline by default).** Recommended: a "Check for updates" button in Settings (About), which is something you start and so fits NF-1, plus a switch "Check for updates automatically", off by default, that checks at most once a day at start-up. Either way the check fetches one small file (`latest.json`) from this repository's latest GitHub release, which tells GitHub your IP address and that a Quire app asked, and nothing else. When an update exists, a dialog shows the version and the release notes with "Install and restart" and "Not now"; nothing downloads before you choose. Spec amendment: AC-HK-5 becomes "no call to any update endpoint other than this repository's, and none unless the person presses Check or turns on automatic checks"; the call site gets a `// net:` tag. Alternative: the button only, no automatic switch.
+* **UP2. The update signing key.** Recommended: generated once on the Mac with Tauri's own tool, with a password. The private key and its password live outside the repository (for example `~/.config/quire/updater.key`, beside the private deny list, never committed; `pnpm lint` fails if a private key ever appears in a tracked file). Only the public key goes into `tauri.conf.json`. Keep one backup copy somewhere safe (an encrypted disk or a password manager): if the key is lost, installed apps can no longer accept updates and need one manual reinstall of a build with a new key. Nothing about the key identifies you.
+* **UP3. Release changes.** Recommended: `release.sh` builds the updater files as well (the Mac `.app.tar.gz` and the Windows installer, each with its signature), writes `latest.json` (version, date, notes, and per platform the download address and signature) and attaches all of them to the release. It refuses to publish when the version was not raised since the last release, and the home-folder leak check covers the new files too. The first updater release is 0.5.0, installed once by hand; every later one arrives through the app.
+* **UP4. How an update installs.** Recommended: on Windows the installer runs in passive mode (a small progress window, no questions) and the app restarts; on the Mac the app is replaced and relaunched. A recording in progress blocks installing ("Finish the recording first"). Before we rely on it, test on your PC and Mac that an in-app update shows no SmartScreen or Gatekeeper prompt (the claim rests on how the operating systems mark browser downloads; it has not been tried here yet).
+
+### Order of work
+* **U1** signing key set-up script and the lint check for private keys (UP2); **U2** updater and process plugins, public key, endpoint, `// net:` tag and spec amendment (UP1); **U3** Check for updates button, automatic switch (off), update dialog, recording guard (UP1, UP4); **U4** `release.sh`: version check, updater files, signatures, `latest.json`, leak check (UP3); **U5** close-out: verify, independent review, release 0.5.0, then 0.5.1 to prove an update end to end.
+
+### Tests
+* Unit: version comparison and the "version not raised" guard; `latest.json` building from made-up release data (shape, per-platform entries, no home-folder paths); the automatic-check schedule (off by default, at most once a day); the private-key lint check on a fixture.
+* UI (Playwright, mocked updater): the button with no update, with an update (dialog, notes, Install and restart, Not now), during a recording (blocked with the reason), and the switch staying off by default.
+* Network: the inventory lists the new call site with its tag; with the switch off and no button press, no update request is made.
+* End to end, by hand: install 0.5.0 from the release, publish 0.5.1, update from inside the app on both computers.
+
+### Your checklist after Phase U
+* Back up the update key and its password. Install 0.5.0 by hand one last time (the prompts appear once). When 0.5.1 is out, press Check for updates on the PC and the Mac: it should install and restart with no "Run anyway" and no right-click Open. Tell me if either computer still shows a prompt or asks again for microphone or screen permission.
+
+### Risks
+* If Windows or macOS starts treating in-app downloads like browser downloads, the prompt returns for updates; the fallback is the manual install, as today.
+* Losing the private key strands installed apps on their version until one manual reinstall.
+* The Mac may still ask for microphone and screen and system audio permission after each update (ad-hoc signing); only an Apple Developer ID, which shows a name, would stop that.
+* A bad release reaches every app that updates; the guard is the version check, the full verify before release, and "Not now" in the dialog.
+
+### What was built (2026-12-02)
+Done as U1 to U4 on one branch, UP1 to UP4 as recommended, with two changes to the plan above. The key password is a random one made by the script that generated the key, kept in `~/.config/quire/updater.pass` (mode 600) beside the key, so no one types it; back up both files together. And the first updater release is the next one after 0.7.2 (0.8.0), not 0.5.0, because versions had already moved on.
+* Updater and process plugins (desktop only), the public key, the single endpoint (`https://github.com/openedtools/Quire/releases/latest/download/latest.json`), Windows passive install.
+* About: Check for updates, release notes, Install and restart, Not now, the automatic switch (off), blocked during a recording. `AutoUpdateCheck` runs the once-a-day check only when the switch is on.
+* `release.sh` refuses to run without the key, builds signed update files, writes `latest.json` with `scripts/make-latest-json.mjs`, and checks it for the home folder.
+* Still to do by hand: install the first updater release once (the prompts appear then), then publish the next version and press Check for updates on the PC and the Mac.
+
 ## Deviations from this plan (recorded as the work proceeds)
 
 | WP | Plan said | What was done | Why |

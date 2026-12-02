@@ -1,6 +1,7 @@
 import { BRAND } from '@/lib/brand.generated';
 import React, { useState, useEffect } from "react";
 import { getVersion } from '@tauri-apps/api/app';
+import { UpdateSection } from './UpdateSection';
 import licenseText from '../../../LICENSE.md';
 import noticesText from '../../../THIRD_PARTY_NOTICES.md';
 
@@ -37,8 +38,10 @@ export function About() {
             <ul className="space-y-2 text-sm text-ink">
                 <li>Recording, transcription and speaker detection run on this computer.</li>
                 <li>Summaries use the built-in model or a local server unless you choose a cloud provider.</li>
-                <li>No account, no usage statistics, no update checks.</li>
+                <li>No account, no usage statistics. Quire looks for updates only when you ask it to, or once a day if you turn that on below.</li>
             </ul>
+
+            <UpdateSection />
 
             <div className="space-y-3">
                 <TextBlock title="MIT licence" text={licenseText} />
