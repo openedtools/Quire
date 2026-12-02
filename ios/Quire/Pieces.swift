@@ -4,33 +4,40 @@
 import SwiftUI
 import UIKit
 import VaultKit
+import RecordingKit
 
 /// A transcript as plain text: one `[mm:ss] Speaker: text` line per segment. The time and the
 /// speaker can each be left out (the owner's request, 2026-12-01), down to just the words; empty
 /// lines are never copied.
-func transcriptText(_ segments: [Segment], timestamps: Bool = true, speakers: Bool = true, speakerName: (Int64?) -> String?) -> String {
-    segments.compactMap { segment in
-        let words = segment.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !words.isEmpty else { return nil }
-        let time = timestamps ? "[\(clock(segment.start))] " : ""
-        let name = speakers ? (speakerName(segment.speaker).map { "\($0): " } ?? "") : ""
-        return "\(time)\(name)\(segment.text)"
+func transcriptText(_ segments: [Segment], timestamps: Bool = true, speakers: Bool = true, paragraphs joined: Bool = true, breaks: [Double] = [], speakerName: (Int64?) -> String?) -> String {
+    // Group first (a blank line sits inside its paragraph, as on screen), then drop the blanks
+    let groups = joined ? paragraphs(of: segments, breaks: breaks) : segments.indices.map { [$0] }
+    return groups.compactMap { group in
+        let words = group.count == 1 ? segments[group[0]].text : joinedText(group.map { segments[$0] })
+        guard !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        let first = segments[group[0]]
+        let time = timestamps ? "[\(clock(first.start))] " : ""
+        let name = speakers ? (speakerName(first.speaker).map { "\($0): " } ?? "") : ""
+        return "\(time)\(name)\(words)"
     }.joined(separator: "\n")
 }
 
 let copyTimestampsKey = "copyTimestamps"
 let copySpeakersKey = "copySpeakers"
+let copyParagraphsKey = "copyParagraphs"
 
 /// "Choose what to copy" beside Copy on the Transcript tab: timestamps and speaker names, kept
 /// between uses (on, as copying always was, until turned off).
 struct CopyChoices: View {
     @AppStorage(copyTimestampsKey) private var timestamps = true
     @AppStorage(copySpeakersKey) private var speakers = true
+    @AppStorage(copyParagraphsKey) private var paragraphs = true
 
     var body: some View {
         Menu {
             Toggle("Timestamps", isOn: $timestamps)
             Toggle("Speaker names", isOn: $speakers)
+            Toggle("Join into paragraphs", isOn: $paragraphs)
         } label: {
             Image(systemName: "slider.horizontal.3")
                 .font(.subheadline.weight(.medium))
@@ -39,7 +46,7 @@ struct CopyChoices: View {
                 .foregroundStyle(Theme.ink)
         }
         .accessibilityLabel("Choose what to copy")
-        .accessibilityHint("Timestamps and speaker names")
+        .accessibilityHint("Timestamps, speaker names and paragraphs")
     }
 }
 

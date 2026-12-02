@@ -612,6 +612,7 @@ struct MeetingView: View {
     // What Copy puts in a transcript (2026-12-01), observed so the copied text follows the choice
     @AppStorage(copyTimestampsKey) private var copyTimestamps = true
     @AppStorage(copySpeakersKey) private var copySpeakers = true
+    @AppStorage(copyParagraphsKey) private var copyParagraphs = true
     @Environment(ContinueRequest.self) private var continueRequest
     // Observed so the model's name and reasons follow a change in Settings
     @AppStorage(cloudAllowedKey) private var cloudOn = false
@@ -660,7 +661,7 @@ struct MeetingView: View {
     /// The text of the open tab, for one-tap copy
     private var sectionText: (text: String, what: String) {
         switch tab {
-        case 0: (transcriptText(current.segments ?? [], timestamps: copyTimestamps, speakers: copySpeakers, speakerName: { $0 == nil ? nil : speakerName($0) }), "transcript")
+        case 0: (transcriptText(current.segments ?? [], timestamps: copyTimestamps, speakers: copySpeakers, paragraphs: copyParagraphs, breaks: RecordingSession.continuedParts(of: current.note).map(\.offset), speakerName: { $0 == nil ? nil : speakerName($0) }), "transcript")
         case 1: (bodySections(current.note.body).summary ?? "", isThoughts(current.note) ? "prompt" : "summary")
         default: (bodySections(current.note.body).notes ?? "", "notes")
         }
@@ -697,7 +698,7 @@ struct MeetingView: View {
             }
             .onChange(of: jump) { _, index in
                 guard let index else { return }
-                withAnimation { proxy.scrollTo(index, anchor: .center) }
+                withAnimation { proxy.scrollTo(rowIndex(of: index, in: current.segments ?? []), anchor: .center) }
                 jump = nil
             }
         }
@@ -820,31 +821,42 @@ struct MeetingView: View {
                 Text("No transcript.").foregroundStyle(Theme.inkMuted)
             }
             let parts = RecordingSession.continuedParts(of: current.note)
-            ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
+            ForEach(transcriptGroups(segments, parts: parts), id: \.first) { group in
+                let first = segments[group[0]]
                 // Recordings from this iPhone have no speakers yet
-                let name = speakerName(segment.speaker)
-                if let part = parts.first(where: { segment.start >= $0.offset - 0.001 && (index == 0 || segments[index - 1].start < $0.offset - 0.001) }) {
+                let name = speakerName(first.speaker)
+                if let part = parts.first(where: { first.start >= $0.offset - 0.001 && (group[0] == 0 || segments[group[0] - 1].start < $0.offset - 0.001) }) {
                     ContinuedDivider(started: part.started)
                 }
                 HStack(alignment: .top, spacing: 14) {
-                    Circle().fill(Theme.speaker(segment.speaker)).frame(width: 34, height: 34)
-                        .overlay(Text(String(name.prefix(1))).font(.subheadline.weight(.medium)).foregroundStyle(Theme.speakerInk(segment.speaker)))
+                    Circle().fill(Theme.speaker(first.speaker)).frame(width: 34, height: 34)
+                        .overlay(Text(String(name.prefix(1))).font(.subheadline.weight(.medium)).foregroundStyle(Theme.speakerInk(first.speaker)))
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 10) {
                             Text(name).font(.body.weight(.semibold)).foregroundStyle(Theme.ink)
-                            Text(clock(segment.start)).font(.subheadline.monospacedDigit()).foregroundStyle(Theme.inkMuted)
+                            Text(clock(first.start)).font(.subheadline.monospacedDigit()).foregroundStyle(Theme.inkMuted)
                         }
-                        Text(segment.text).foregroundStyle(Theme.ink).lineSpacing(3).textSelection(.enabled)
+                        Text(group.count == 1 ? first.text : joinedText(group.map { segments[$0] })).foregroundStyle(Theme.ink).lineSpacing(3).textSelection(.enabled)
                     }
                 }
                 .padding(.vertical, 6)
-                .id(index)
+                .id(group[0])
                 .accessibilityElement(children: .combine)
             }
         } else {
             Text("The transcript is still syncing from iCloud.").foregroundStyle(Theme.inkMuted)
         }
+    }
+
+    /// Positions of the lines in each paragraph shown (same rules as the desktop)
+    private func transcriptGroups(_ segments: [Segment], parts: [(offset: Double, started: String)]) -> [[Int]] {
+        paragraphs(of: segments, breaks: parts.map(\.offset))
+    }
+
+    /// The paragraph a line is in, as the position its row is known by
+    private func rowIndex(of line: Int, in segments: [Segment]) -> Int {
+        transcriptGroups(segments, parts: RecordingSession.continuedParts(of: current.note)).first { $0.contains(line) }?[0] ?? line
     }
 
     private func speakerName(_ slot: Int64?) -> String {
