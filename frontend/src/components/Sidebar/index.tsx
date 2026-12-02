@@ -756,6 +756,18 @@ const Sidebar: React.FC = () => {
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
+                    expandFolder(item.id);
+                    void startNotesMeeting(item.id);
+                  }}
+                  className="hover:text-accent-strong p-1 rounded-md hover:bg-accent-tint flex-shrink-0"
+                  aria-label={`New meeting in ${item.title}`}
+                  title={`New meeting in ${item.title}`}
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
                     setFolderDialog({ mode: 'rename', folderId: item.id, initialName: item.title });
                   }}
                   className="hover:text-accent-strong p-1 rounded-md hover:bg-accent-tint flex-shrink-0"

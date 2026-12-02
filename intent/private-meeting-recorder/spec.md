@@ -158,6 +158,7 @@ Added on 2026-11-02 at the owner's request: a meeting starts when you open it, n
 5. **F-NM-5 (M)** A new meeting left with no notes, no recording and its default title is removed when you leave it, so the list does not fill with empty meetings. Only the database row is removed; no file is touched.
 6. **F-NM-6 (M)** The existing Record button keeps working as today (record first, take notes during), as a shortcut that creates the meeting and starts recording in one click.
 7. **F-NM-7 (S)** A meeting with notes and no transcript can be summarised from the notes alone ("Tidy my notes").
+8. **F-NM-8 (S)** Each folder has a "New meeting in <folder>" button. It makes a new meeting (as F-NM-1) already filed in that folder, opens the folder in the list, and opens the meeting with My notes focused and the Record button ready. If filing fails the meeting is still made, unfiled, and the person is told. On the iPhone the same is in the folder's menu.
 
 ### 2.13 Markdown export for Obsidian (F-MD)
 Status: accepted by the owner on 2026-11-02 ("Accept as recommended"). Requested on 2026-11-02 so an Obsidian vault can show and organise meetings. It is one way and separate from the shared vault (`sync-format.md`), which it does not change: that format names files by ID and keeps the transcript in a JSON sidecar, so Obsidian cannot show it well.
@@ -418,6 +419,7 @@ All checks are run in Stage 4 and their output is pasted into the pull request. 
 | AC-NM-1 | Instant notes | UI test | "New meeting" shows a focused notes editor in under 500 ms; no recording command is called |
 | AC-NM-2 | Record into the meeting | Rust test and UI test | Recording from a meeting saves its transcript and folder on that meeting id; the meeting count rises by one in total, not two; notes are unchanged |
 | AC-NM-3 | Empty meetings | Rust test and UI test | Leaving an untouched new meeting removes its row; a meeting with notes, a recording or a new title stays; no file is deleted |
+| AC-NM-5 | New meeting in a folder | UI test (desktop); unit test (iPhone) | The button creates one meeting, files it in that folder, opens the folder and the meeting; no recording starts; a failed filing leaves the meeting unfiled with a message |
 | AC-NM-4 | Crash during a meeting recording | Test: record from a meeting, stop without saving, recover | The recovered transcript attaches to the original meeting, with its notes |
 | AC-NM-5 | Summary from notes alone | Unit test on the prompt builder (after D5) | A meeting with notes and no transcript produces a summary prompt built from the notes |
 | AC-MD-1 | Opt-in | Filesystem test and UI test | No file is written before a folder is chosen and confirmed; the confirmation names synced folders |
@@ -499,6 +501,7 @@ Every requirement maps to at least one criterion. `scripts/check-traceability.mj
 | F-NM-1, F-NM-2 | AC-NM-1 |
 | F-NM-3, F-NM-4, F-NM-6 | AC-NM-2, AC-NM-4 |
 | F-NM-5 | AC-NM-3 |
+| F-NM-8 | AC-NM-5 |
 | F-NM-7 | AC-NM-5 |
 | F-MD-1 | AC-MD-1 |
 | F-MD-2, F-MD-3 | AC-MD-2, AC-MD-7 |

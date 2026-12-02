@@ -819,6 +819,11 @@ Asked after trying 0.6.0: one sentence was often split into several lines, each 
 ## No jump back after saving (the owner's report, 2026-12-02)
 
 After Stop, saving and summarising take a while, and two seconds after the save the app opened the saved meeting wherever the person had gone (for example into Settings). Now the meeting opens by itself only if the person is still on the screen where they pressed Stop (and the same for opening a recovered meeting); otherwise they stay where they are and the "View Meeting" button in the notice remains. Unit-tested in `tests/lib/auto-navigate.test.ts`.
+## New meeting in a folder (the owner's request, 2026-12-02)
+
+Asked for while setting up for a call: start a new meeting directly inside an existing folder instead of dragging it there afterwards.
+* **Desktop:** a "+" on each folder row (shown on hover and on keyboard focus, like Rename and Delete) runs the existing New meeting flow, files the meeting in that folder, opens the folder and the meeting. Recording stays a separate, explicit step (the Record button in the meeting), so nothing records by surprise. Requirement F-NM-8, acceptance AC-NM-5.
+* **iPhone:** the same in the folder's menu (plan-ios.md IM).
 
 ## Deviations from this plan (recorded as the work proceeds)
 
