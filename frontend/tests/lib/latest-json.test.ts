@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'bun:test';
-// @ts-expect-error plain JavaScript script
 import { buildLatest } from '../../scripts/make-latest-json.mjs';
 
 const input = {
