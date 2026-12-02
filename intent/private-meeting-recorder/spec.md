@@ -187,6 +187,7 @@ Status: accepted by the owner on 2026-12-01 with Phase C2 in `plan.md`.
 ### 2.16 Copy options (F-COPY)
 Status: accepted by the owner on 2026-12-01 (asked for; recommended defaults).
 1. **F-COPY-1 (S)** When copying a transcript, the person chooses whether it has timestamps, speaker names and (desktop) the title and date heading, down to just the words, one line each. The choices are kept between uses, the default is the full transcript as before, and Copy notes + transcript follows the timestamp and speaker choices. Every choice is reachable from the keyboard and the control shows an example line.
+2. **F-COPY-2 (S)** Lines are read and copied as paragraphs: consecutive lines of one speaker with a pause of at most 2.5 seconds between them show as one paragraph under the first line's time (never past a minute, 700 characters or a continued-part break; a line still being typed live stands alone). Every line keeps its own time, text, speaker and edit underneath. Copy has a "Join into paragraphs" choice, on by default. Both apps use the same rules and one shared fixture.
 
 ### 2.10 Non-functional (NF)
 1. **NF-1 Offline by default.** With sync off and the cloud switch off, the only network traffic is a model download the user starts. A network inventory test lists every outbound call site with the setting that enables it, and fails when a call site is added without an entry.
@@ -443,6 +444,7 @@ All checks are run in Stage 4 and their output is pasted into the pull request. 
 | AC-MAP-2 | Person page and map | UI tests in both themes against the mock core | The three sections show and link; This is me toggles; the map draws met and mentioned lines, a line lists its meetings from the keyboard, the filters and Hide me change what is drawn, the table lists the same links, a person opens their page |
 | AC-MAP-3 | Topics | Rust tests with a stand-in model and a UI test | Replies become at most five clean topics; the prompt is fenced; topics link meetings and people, follow the filter, go with a deleted meeting; renaming merges, the person's topics survive finding again, removing sticks; nothing is asked of the model until Find topics is pressed |
 | AC-CONT-1 | Continue recording | Rust tests (timeline, parts, transcript-only, a real FFmpeg join with and without earlier audio), unit tests and UI tests | Lines follow on one timeline with a part row; the joined audio is as long as both parts; only a meeting recorded here can be continued; the button, the divider and Home's Continue work |
+| AC-COPY-2 | Paragraphs | Unit tests on both apps against `docs/vault-fixtures/paragraphs.json`, and a UI test | The shared cases group identically on both apps; paragraphs show one time and join the words; each line still edits; the copy joins them unless the choice is off; no paragraph crosses a continued part |
 | AC-COPY-1 | Copy options | Unit tests and UI tests | The default copy is unchanged; each choice stands alone; with all off the copy is only the words; the choices persist; Copy notes + transcript follows them; the control works from the keyboard |
 | AC-NF-2 | Atomicity | Kill-the-process tests during a sweep and an export | No half-written note or sidecar; no meeting marked `deleted` whose files still exist |
 | AC-NF-3 | Portability | `cargo check --lib` and a grep | Builds on Linux with Windows-only code behind `cfg(windows)`; paths come from Tauri path APIs |
@@ -510,6 +512,7 @@ Every requirement maps to at least one criterion. `scripts/check-traceability.mj
 | F-MAP-5 | AC-MAP-3 |
 | F-CONT-1, F-CONT-2 | AC-CONT-1 |
 | F-COPY-1 | AC-COPY-1 |
+| F-COPY-2 | AC-COPY-2 |
 | F-CON-1, F-CON-2, F-CON-3 | AC-CON-1 |
 | F-CON-4, F-CON-5 | AC-CON-2 |
 | F-CON-6 | AC-CON-3 |
@@ -745,3 +748,4 @@ With Phase G in `plan.md`:
 ## 21. Amendment: copy options (accepted 2026-12-01)
 
 * F-COPY-1 (new section 2.16). No new data stored on this computer beyond a remembered choice in the window's own settings; no network call.
+* F-COPY-2 (section 2.16). Display and copy only; nothing stored or sent.

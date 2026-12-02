@@ -8,6 +8,7 @@ import { buildCopyForAI, type CopyForAIInput, type CopyLine } from '@/lib/copyFo
 import { readCopyOptions } from '@/lib/copyOptions';
 import { loadMeetingNotes } from '@/lib/userNotes';
 import { fetchSpeakerNames } from '@/lib/speakers';
+import type { MeetingPart } from '@/lib/continueRecording';
 import type { Transcript } from '@/types';
 
 /**
@@ -60,7 +61,11 @@ export async function gatherSavedMeeting(meetingId: string, title: string, creat
   const all = first.total_count
     ? await invoke<{ transcripts: Transcript[] }>('api_get_meeting_transcripts', { meetingId, limit: first.total_count, offset: 0 })
     : { transcripts: [] };
-  const [notes, speakerNames] = await Promise.all([loadMeetingNotes(meetingId).catch(() => null), fetchSpeakerNames(meetingId)]);
-  const lines: CopyLine[] = all.transcripts.map((t) => ({ start: t.audio_start_time, speaker: t.speaker, text: t.text }));
-  return { title, date: new Date(createdAt), notes: notes?.body_markdown, lines, speakerNames };
+  const [notes, speakerNames, parts] = await Promise.all([
+    loadMeetingNotes(meetingId).catch(() => null),
+    fetchSpeakerNames(meetingId),
+    invoke<MeetingPart[]>('api_meeting_parts', { meetingId }).catch(() => [] as MeetingPart[]),
+  ]);
+  const lines: CopyLine[] = all.transcripts.map((t) => ({ start: t.audio_start_time, end: t.audio_end_time, speaker: t.speaker, text: t.text }));
+  return { title, date: new Date(createdAt), notes: notes?.body_markdown, lines, speakerNames, breaks: (parts ?? []).filter((p) => p.offset_s > 0).map((p) => p.offset_s) };
 }

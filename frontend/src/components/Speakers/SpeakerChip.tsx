@@ -21,6 +21,8 @@ type Mode = 'name' | 'line';
 
 interface SpeakerChipProps {
   transcriptId: string;
+  /** The other lines of the same paragraph: a move applies to all of them */
+  alsoIds?: string[];
   /** Speaker slot key of this line ("S1"), if it has one. */
   speakerKey?: string;
   /**
@@ -35,7 +37,7 @@ interface SpeakerChipProps {
  * line they spoke) or to move just this line to someone else.
  * Renders nothing outside a meeting page, where there is no speaker context.
  */
-export const SpeakerChip = memo(function SpeakerChip({ transcriptId, speakerKey, showName }: SpeakerChipProps) {
+export const SpeakerChip = memo(function SpeakerChip({ transcriptId, alsoIds, speakerKey, showName }: SpeakerChipProps) {
   const ctx = useMeetingSpeakersContext();
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<Mode>(speakerKey ? 'name' : 'line');
@@ -101,7 +103,7 @@ export const SpeakerChip = memo(function SpeakerChip({ transcriptId, speakerKey,
         {mode === 'name' && speakerKey ? (
           <NamePanel speakerKey={speakerKey} lineCount={speaker?.segment_count} onDone={() => setOpen(false)} />
         ) : (
-          <LinePanel transcriptId={transcriptId} speakerKey={speakerKey} onDone={() => setOpen(false)} />
+          <LinePanel transcriptId={transcriptId} alsoIds={alsoIds} speakerKey={speakerKey} onDone={() => setOpen(false)} />
         )}
       </PopoverContent>
     </Popover>
@@ -232,17 +234,21 @@ export function NamePanel({
 /** Move just this line to another speaker, a brand-new one, or no one. */
 function LinePanel({
   transcriptId,
+  alsoIds = [],
   speakerKey,
   onDone,
 }: {
   transcriptId: string;
+  alsoIds?: string[];
   speakerKey?: string;
   onDone: () => void;
 }) {
   const ctx = useMeetingSpeakersContext()!;
 
   const moveTo = async (key: string | null) => {
-    if (await ctx.moveLine(transcriptId, key)) onDone();
+    let moved = await ctx.moveLine(transcriptId, key);
+    for (const id of alsoIds) moved = (await ctx.moveLine(id, key)) && moved;
+    if (moved) onDone();
   };
 
   const moveToNew = async () => {
@@ -253,7 +259,7 @@ function LinePanel({
   return (
     <Command>
       <CommandList>
-        <CommandGroup heading={speakerKey ? 'Move this line to' : 'Who said this?'}>
+        <CommandGroup heading={speakerKey ? (alsoIds.length ? 'Move this paragraph to' : 'Move this line to') : 'Who said this?'}>
           {ctx.speakers.map((s) => (
             <CommandItem key={s.speaker_key} value={s.speaker_key} onSelect={() => moveTo(s.speaker_key)}>
               <Check className={cn('mr-2 h-4 w-4', s.speaker_key === speakerKey ? 'opacity-100' : 'opacity-0')} />

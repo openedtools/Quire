@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { invoke as invokeTauri } from '@tauri-apps/api/core';
 import { hasVisibleSummaryContent } from '@/lib/summary-content';
 import { fetchSpeakerNames } from '@/lib/speakers';
+import type { MeetingPart } from '@/lib/continueRecording';
 import { formatTranscriptForCopy, readCopyOptions } from '@/lib/copyOptions';
 
 interface UseCopyOperationsProps {
@@ -77,8 +78,10 @@ export function useCopyOperations({
 
     // What goes in the copy is the person's choice (timestamps, speaker names, heading), kept
     // between uses; the default is the full transcript with time and speaker on every line
+    const parts = await invokeTauri<MeetingPart[]>('api_meeting_parts', { meetingId: meeting.id }).catch(() => [] as MeetingPart[]);
     const text = formatTranscriptForCopy({
-      lines: allTranscripts.map((t) => ({ start: t.audio_start_time, fallback: t.timestamp, speaker: t.speaker, text: t.text })),
+      breaks: (parts ?? []).filter((p) => p.offset_s > 0).map((p) => p.offset_s),
+      lines: allTranscripts.map((t) => ({ start: t.audio_start_time, end: t.audio_end_time, fallback: t.timestamp, speaker: t.speaker, text: t.text })),
       speakerNames,
       options: readCopyOptions(),
       meeting: { id: meeting.id, title: meetingTitle ?? meeting.title, date: new Date(meeting.created_at) },

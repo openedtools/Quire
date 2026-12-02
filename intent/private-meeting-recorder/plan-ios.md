@@ -222,6 +222,13 @@ Status: asked for by the owner on 2026-12-01 with the desktop's copy options (pl
 * On a meeting's Transcript tab, Copy stays one tap and a small button beside it ("Choose what to copy") opens two choices, Timestamps and Speaker names, both on until turned off and kept between uses. With both off the copy is only the words, one line each; empty lines are never copied. The Summary and Notes tabs and Ask answers copy as before; there is no heading on the phone.
 * Tests: the transcript text with each choice alone and both off (unit), and the button, both choices and the remembered change (screen).
 
+## IL. Paragraphs
+
+Status: asked for by the owner on 2026-12-01 (plan.md "Paragraphs", F-COPY-2).
+
+* The Transcript tab shows consecutive lines of one speaker with short pauses as one paragraph under the first line's time, by the shared rules (`docs/vault-fixtures/paragraphs.json`); never across a continued-part divider. Tapping a time in Ask still scrolls to the paragraph holding that line. The copy menu gains "Join into paragraphs", on by default.
+* Tests: the shared cases and the copy text with and without paragraphs and across a part break (unit).
+
 ## Your checklist after I1 (needs your phone and a Mac)
 * Connect the iPhone to this Mac once, trust it, and sign in to Xcode with your Apple ID; I install the app. Open it, choose the `Quire` vault folder in iCloud Drive, read the disclosure, and check that your desktop meetings, folders and people appear, read-only.
 
