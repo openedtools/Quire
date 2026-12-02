@@ -816,6 +816,10 @@ Asked after trying 0.6.0: one sentence was often split into several lines, each 
 * Copy gains "Join into paragraphs" (on by default) for Copy and Copy notes + transcript.
 * Shared rules and cases: `docs/vault-fixtures/paragraphs.json`, read by both apps' tests. Requirement F-COPY-2, acceptance AC-COPY-2.
 
+## No jump back after saving (the owner's report, 2026-12-02)
+
+After Stop, saving and summarising take a while, and two seconds after the save the app opened the saved meeting wherever the person had gone (for example into Settings). Now the meeting opens by itself only if the person is still on the screen where they pressed Stop (and the same for opening a recovered meeting); otherwise they stay where they are and the "View Meeting" button in the notice remains. Unit-tested in `tests/lib/auto-navigate.test.ts`.
+
 ## Deviations from this plan (recorded as the work proceeds)
 
 | WP | Plan said | What was done | Why |

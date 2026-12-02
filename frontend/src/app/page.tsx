@@ -1,4 +1,5 @@
 'use client';
+import { currentPlace, stillThere } from '@/lib/autoNavigate';
 import { HomeHills, RecordingHills } from '@/components/Landscape';
 import { Lightbulb, Mic } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
@@ -127,6 +128,7 @@ export default function Home() {
 
   // Handle recovery with toast notifications and navigation
   const handleRecovery = async (meetingId: string) => {
+    const startedAt = currentPlace();
     try {
       const result = await recoverMeeting(meetingId);
 
@@ -155,7 +157,8 @@ export default function Home() {
         // Auto-navigate after a short delay
         if (result.meetingId) {
           setTimeout(() => {
-            router.push(`/meeting-details?id=${result.meetingId}`);
+            // Not if the person has moved on in the meantime
+            if (stillThere(startedAt)) router.push(`/meeting-details?id=${result.meetingId}`);
           }, 2000);
         }
       }

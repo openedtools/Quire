@@ -10,6 +10,7 @@ import { transcriptService } from '@/services/transcriptService';
 import { attachLiveNotes } from '@/lib/userNotes';
 import { clearRecordTarget, recordingTargetId } from '@/lib/notesFirst';
 import { indexedDBService } from '@/services/indexedDBService';
+import { currentPlace, stillThere, type Place } from '@/lib/autoNavigate';
 import { finalizeRecording } from '@/lib/retention';
 import { endRecordingKind, markThoughts, THOUGHTS } from '@/lib/thoughts';
 import {
@@ -131,6 +132,8 @@ export function useRecordingStop(
       return;
     }
     stopInProgressRef.current = true;
+    // Where the person is when they press Stop: the saved meeting opens there, and only there
+    const stoppedAt: Place = currentPlace();
 
     // Set status to STOPPING immediately
     setStatus(RecordingStatus.STOPPING);
@@ -374,13 +377,15 @@ export function useRecordingStop(
             duration: 10000,
           });
 
-          // Auto-navigate after a short delay with source parameter
+          // Open the saved meeting after a short delay, unless the person has moved on meanwhile
           setTimeout(() => {
-            // A continued meeting's summary or prompt is made again from the whole transcript
-            router.push(`/meeting-details?id=${meetingId}&source=recording${continueId ? '&continued=1' : ''}`);
+            if (stillThere(stoppedAt)) {
+              // A continued meeting's summary or prompt is made again from the whole transcript
+              router.push(`/meeting-details?id=${meetingId}&source=recording${continueId ? '&continued=1' : ''}`);
+            }
             clearTranscripts()
 
-            // Reset to IDLE after navigation
+            // Reset to IDLE
             setStatus(RecordingStatus.IDLE);
           }, 2000);
 
