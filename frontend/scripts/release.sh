@@ -54,7 +54,9 @@ done
 UPDATER_KEY="$HOME/.config/quire/updater.key"
 UPDATER_PASS="$HOME/.config/quire/updater.pass"
 [ -f "$UPDATER_KEY" ] && [ -f "$UPDATER_PASS" ] || { echo "Missing the update signing key ($UPDATER_KEY and $UPDATER_PASS). Make it once with frontend/scripts/updater-key.sh." >&2; exit 1; }
-export TAURI_SIGNING_PRIVATE_KEY_PATH="$UPDATER_KEY"
+# The Tauri tool reads the key itself from this variable (its _PATH form is not honoured by this version)
+TAURI_SIGNING_PRIVATE_KEY="$(cat "$UPDATER_KEY")"
+export TAURI_SIGNING_PRIVATE_KEY
 TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat "$UPDATER_PASS")"
 export TAURI_SIGNING_PRIVATE_KEY_PASSWORD
 
