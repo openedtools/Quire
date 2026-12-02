@@ -108,7 +108,8 @@ export function TranscriptPanel({
       )}
 
       {/* Transcript content */}
-      <div className="pb-20">
+      {/* While recording the controls float over the bottom, so the newest line scrolls to rest above them */}
+      <div className={isRecording ? 'pb-48' : 'pb-20'}>
         <div className="flex justify-center">
           <div className="w-2/3 max-w-[750px]">
             <VirtualizedTranscriptView

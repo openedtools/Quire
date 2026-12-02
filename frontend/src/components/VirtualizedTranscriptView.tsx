@@ -217,6 +217,10 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
         count: rows.length,
         getScrollElement: () => scrollRef.current,
         estimateSize: () => 60, // Estimated height per segment
+        // Heights are remembered per paragraph, not per position: when a finished line joins the
+        // paragraph above, every row below moves up one place, and index keys would hand each
+        // its neighbour's height, so live lines drew over each other
+        getItemKey: (index) => rows[index]?.lines[0].id ?? index,
         overscan: 10, // Render extra items above/below viewport
         onChange: () => {
             startTransition(() => {
