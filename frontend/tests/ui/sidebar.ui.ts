@@ -150,3 +150,29 @@ test('a plain click on the sidebar edge leaves the width alone (PS2)', async ({ 
   await page.waitForTimeout(200);
   expect(Math.round(await sidebarWidth(page))).toBe(before);
 });
+
+// New meeting in a folder (F-NM-8, AC-NM-5)
+test('New meeting in a folder files the new meeting there and opens it (F-NM-8)', async ({ page }) => {
+  await open(page);
+  const planning = folder(page, 'Planning');
+  await planning.hover();
+  await sidebar(page).getByRole('button', { name: 'New meeting in Planning', exact: true }).click();
+  await expect(page).toHaveURL(/meeting-details\?id=meeting-new-/);
+  await expect.poll(() => moves(page)).toHaveLength(1);
+  const [move] = await moves(page);
+  expect(move).toMatchObject({ folderId: 'f1' });
+  expect(String(move.meetingId)).toMatch(/^meeting-new-/);
+  await expect(folder(page, 'Planning')).toHaveAttribute('aria-expanded', 'true');
+  const started = (await page.evaluate(() => (window as unknown as { __mockArgs: Call[] }).__mockArgs)).filter(([c]) => c.startsWith('start_'));
+  expect(started).toEqual([]);
+  await expect(page.getByText('No recording yet')).toBeVisible();
+});
+
+test('the folder button is reachable from the keyboard (F-NM-8)', async ({ page }) => {
+  await open(page);
+  const button = sidebar(page).getByRole('button', { name: 'New meeting in Planning', exact: true });
+  await button.focus();
+  await expect(button).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/meeting-details\?id=meeting-new-/);
+});
