@@ -179,3 +179,30 @@ test('recording: a preview goes when its line ends with no text (PP6)', async ({
   await emit('transcript-preview-clear', null);
   await expect(live.getByTestId('live-preview')).toHaveCount(0);
 });
+
+test('recording: a growing transcript never overlaps itself and rests above the controls (2026-12-02)', async ({ page }) => {
+  await open(page, '/');
+  await page.getByRole('main').getByRole('button', { name: 'Start recording' }).click();
+  const gotIt = page.getByRole('button', { name: 'Got it' });
+  if (await gotIt.isVisible().catch(() => false)) await gotIt.click();
+  const emit = (event: string, payload: unknown) => page.evaluate(([e, p]) => (window as unknown as { __emit: (e: string, p: unknown) => void }).__emit(e as string, p), [event, payload] as const);
+  const live = page.getByRole('region', { name: 'Live transcript' });
+  await waitForListener(page, 'transcript-update');
+  const expectNoOverlap = async () => {
+    const boxes = await live.locator('[id^="segment-"]').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; }));
+    const ordered = [...boxes].sort((a, b) => a.top - b.top);
+    for (let i = 1; i < ordered.length; i++) expect(ordered[i].top).toBeGreaterThanOrEqual(ordered[i - 1].bottom - 1);
+  };
+  // Lines come in a few seconds apart (some close enough to join a paragraph), enough to scroll
+  for (let i = 0; i < 24; i++) {
+    const start = i * (i % 3 === 0 ? 6 : 2);
+    await emit('transcript-update', { text: `Line number ${i} is said here and it carries on for a little while longer so it wraps.`, timestamp: '10:00:00', source: 'Audio', sequence_id: i + 1, chunk_start_time: start, is_partial: false, confidence: 0.9, audio_start_time: start, audio_end_time: start + 1.5, duration: 1.5 });
+    await page.waitForTimeout(60);
+    await expectNoOverlap();
+  }
+  await page.waitForTimeout(2500); // the typewriter finishes the last line
+  await expectNoOverlap();
+  const lastBottom = Math.max(...(await live.locator('[id^="segment-"]').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().bottom))));
+  const controls = (await page.getByRole('button', { name: /Stop recording/ }).boundingBox())!;
+  expect(lastBottom).toBeLessThanOrEqual(controls.y - 60);
+});
