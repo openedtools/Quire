@@ -229,6 +229,13 @@ Status: asked for by the owner on 2026-12-01 (plan.md "Paragraphs", F-COPY-2).
 * The Transcript tab shows consecutive lines of one speaker with short pauses as one paragraph under the first line's time, by the shared rules (`docs/vault-fixtures/paragraphs.json`); never across a continued-part divider. Tapping a time in Ask still scrolls to the paragraph holding that line. The copy menu gains "Join into paragraphs", on by default.
 * Tests: the shared cases and the copy text with and without paragraphs and across a part break (unit).
 
+## IM. New meeting in a folder
+
+Status: asked for by the owner on 2026-12-02 (plan.md "New meeting in a folder", F-NM-8).
+
+* Inside any folder on the Meetings tab, a button ("New meeting in <folder>") starts a recording filed in that folder: one tap when the one-tap record is ready, otherwise the options open with the folder chosen. The phone has no notes-first meeting, so a new meeting here means a recording.
+* Tests: the button, and the options opening with the folder chosen (screen). Requirement F-NM-8, acceptance AC-NM-5.
+
 ## Your checklist after I1 (needs your phone and a Mac)
 * Connect the iPhone to this Mac once, trust it, and sign in to Xcode with your Apple ID; I install the app. Open it, choose the `Quire` vault folder in iCloud Drive, read the disclosure, and check that your desktop meetings, folders and people appear, read-only.
 
