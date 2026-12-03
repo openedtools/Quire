@@ -71,7 +71,7 @@ export function UpdateSection() {
               type="button"
               onClick={() => install(status.update)}
               disabled={isRecording}
-              className="inline-flex min-h-8 items-center rounded-full bg-accent-strong px-4 text-sm text-white disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex min-h-8 items-center rounded-full bg-accent-strong px-4 text-sm text-on-accent disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               Install and restart
             </button>
