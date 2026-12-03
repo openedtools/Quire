@@ -767,6 +767,7 @@ pub fn run() {
             ask::commands::api_cancel_ask,
             notes::commands::api_get_user_notes,
             notes::commands::api_save_user_notes,
+            notes::commands::api_save_note_image,
             folders::commands::api_create_folder,
             folders::commands::api_rename_folder,
             folders::commands::api_delete_folder,

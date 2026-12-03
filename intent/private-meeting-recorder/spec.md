@@ -149,6 +149,7 @@ Added after the A3 review on 2026-11-01, at the owner's request (modelled on how
 5. **F-NOTE-5 (M)** Ask (F-QA) reads the notes as well as the transcript. Note text is labelled as the person's notes in the model context, and an answer that relies on it says "your notes" instead of a timestamp.
 6. **F-NOTE-6 (S)** In the summary, points that came from the notes are visually distinct from points the model added.
 7. **F-NOTE-7 (M)** Notes follow the same privacy rules as the transcript: they leave the computer only when a cloud provider is chosen for summary or Ask, and the same disclosure applies. Vault export of notes is part of Phase E.
+8. **F-NOTE-8 (S)** My notes take pictures: an "Add image" button, paste and drag-and-drop (PNG, JPEG, GIF or WebP, at most 20 MB). Each picture is saved as a file with a random name in the app's data folder under `note-images/<meeting>/`, not inside the database. Markdown copies, the summary and Ask show `[image]` in its place, so no file path leaves the notes with them. Pictures are not yet removed when their meeting is deleted (a follow-up).
 
 ### 2.12 Notes-first meetings (F-NM)
 Added on 2026-11-02 at the owner's request: a meeting starts when you open it, not when you record.
@@ -416,6 +417,7 @@ All checks are run in Stage 4 and their output is pasted into the pull request. 
 | AC-NOTE-2 | Notes in the summary | Unit test on the prompt builder | With notes, the final step contains one `<attendee_notes>` block and the F-NOTE-3 rules; without notes the prompt is byte-identical to today's |
 | AC-NOTE-3 | Summary never edits notes | Test: generate and regenerate a summary on a meeting with notes | The stored notes are unchanged |
 | AC-NOTE-4 | Crash safety | Test: write notes, stop without saving the meeting, recover | Notes come back with the recovered meeting |
+| AC-NOTE-7 | My notes take pictures | Unit test on the Markdown copy; Rust test on the file types and size; UI test on adding a picture | Pictures are saved outside the database, non-images are refused, and no file path appears in Markdown copies or the summary |
 | AC-NOTE-5 | Ask reads notes | Unit test on the context builder | Notes are included, labelled `[your notes]`, ahead of transcript lines |
 | AC-NM-1 | Instant notes | UI test | "New meeting" shows a focused notes editor in under 500 ms; no recording command is called |
 | AC-NM-2 | Record into the meeting | Rust test and UI test | Recording from a meeting saves its transcript and folder on that meeting id; the meeting count rises by one in total, not two; notes are unchanged |
@@ -499,6 +501,7 @@ Every requirement maps to at least one criterion. `scripts/check-traceability.mj
 | F-NOTE-1, F-NOTE-2 | AC-NOTE-1, AC-NOTE-4 |
 | F-NOTE-3, F-NOTE-4, F-NOTE-6 | AC-NOTE-2, AC-NOTE-3 |
 | F-NOTE-5 | AC-NOTE-5 |
+| F-NOTE-8 | AC-NOTE-7 |
 | F-NOTE-7 | AC-QA-4, AC-QA-5 |
 | F-NM-1, F-NM-2 | AC-NM-1 |
 | F-NM-3, F-NM-4, F-NM-6 | AC-NM-2, AC-NM-4 |

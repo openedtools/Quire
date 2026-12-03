@@ -69,7 +69,7 @@ export function MeetingNotesPanel({ meetingId, autoFocus = false }: { meetingId:
         copy={<CopyButton what="notes" text={async () => latest.current ?? (await loadMeetingNotes(meetingId))?.body_markdown ?? ''} />}
       />
       <div className="flex-1 overflow-y-auto px-2 pb-6">
-        {initial && <NotesEditor key={meetingId} initialBlocks={initial.blocks} onChange={onChange} autoFocus={autoFocus} />}
+        {initial && <NotesEditor key={meetingId} noteKey={meetingId} initialBlocks={initial.blocks} onChange={onChange} autoFocus={autoFocus} />}
       </div>
     </div>
   );
@@ -156,7 +156,7 @@ function SessionNotes({ sessionId }: { sessionId: string | null }) {
       <LiveNotesTitle getNotes={getLiveNotes} />
       <NotesHeader status={status} hint="Saved as you type. The summary builds on them." />
       <div className="flex-1 overflow-y-auto px-2 pb-6">
-        {sessionId && initial && <NotesEditor key={sessionId} initialBlocks={initial.blocks} onChange={onChange} />}
+        {sessionId && initial && <NotesEditor key={sessionId} noteKey={sessionId} initialBlocks={initial.blocks} onChange={onChange} />}
         {!sessionId && <p className="px-4 text-sm text-ink-muted">Notes open when the recording starts.</p>}
       </div>
       <AskBox getLiveNotes={getLiveNotes} />

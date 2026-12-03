@@ -152,6 +152,8 @@
     api_get_meeting_speakers: () => speakers,
     api_get_speaker_suggestions: () => [{ speaker_key: 'S3', person_id: 'p3', person_name: 'Jordan Patel', similarity: 0.82, strength: 'likely', meetings: 2, is_best: true }],
     speaker_model_status: () => ({ downloaded: true, size_bytes: 28000000 }),
+    // Notes images (spec F-NOTE-4): the mock keeps no file, and returns the path the app would show from
+    api_save_note_image: ({ noteKey, fileName }) => { (window.__noteImages ??= []).push({ noteKey, fileName }); return `/mock-app-data/note-images/${noteKey}/${fileName}`; },
     api_get_user_notes: ({ meetingId }) => (meetingId === 'meeting-1' ? { meeting_id: meetingId, body_blocks: JSON.stringify([
       { id: 'n1', type: 'bulletListItem', props: {}, content: [{ type: 'text', text: 'First two items are funded from the current budget', styles: {} }], children: [] },
       { id: 'n2', type: 'bulletListItem', props: {}, content: [{ type: 'text', text: 'Sam drafts the board note by Friday', styles: {} }], children: [] },
