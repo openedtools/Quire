@@ -1017,3 +1017,58 @@ Too slow for live use. First text and total are close together, so most of the t
 ## The live transcript stays tidy (2026-12-02)
 
 While recording, a finished line can join the paragraph above it, which moves every row below up one place. The list remembered each row's height by position, so rows took their neighbour's height and drew over each other until something re-measured them. It now remembers heights by the paragraph's first line, which does not move. The scroll area also keeps 12rem free at the bottom while recording, so the newest line rests above the floating controls instead of behind them.
+
+## Phase V. Voice clean-up with DPDFNet: measure first, then an opt-in "Clean up audio"
+
+Status: DRAFT, drafted 2026-12-06, not yet approved at a plan gate. The owner confirmed the PV4 numbers as proposed on 2026-12-06; everything else awaits the gate. Desktop only. Proposed branch `enhance/quire-voice-cleanup`. Same rules as every phase: tests first, one commit per item, independent review, made-up fixtures only. Nothing in this phase changes product code until the owner has seen the spike numbers and said go (V1 is measurement only).
+
+### Why this phase exists
+The owner found DPDFNet (github.com/ceva-ip/DPDFNet, Apache 2.0), a small open model that removes background noise from speech. The question is whether it makes Quire better and whether it is too heavy. Size is not the worry. The worry is that a denoiser can make transcription worse, which is probably why the RNNoise option in Quire is switched off.
+
+### What the research found (shapes the plan)
+* Quire already has a denoiser, turned off. `RNNOISE_APPLY_ENABLED` is a compile-time `false` in `audio/ffmpeg_mixer.rs`, with the note "Whisper handles noise well". When on, `audio/pipeline.rs` runs RNNoise (`nnnoiseless`) on each microphone stream at 48 kHz in 10 ms frames, before the stream is split into the saved recording and the transcription path. So it changes both what is saved and what is transcribed. System audio is never denoised.
+* DPDFNet's 48 kHz model (`dpdfnet2_48khz_hr`) uses the same 10 ms hop, so it could take the place of the RNNoise processor in that spot.
+* Size and cost: about 10 MB as ONNX, 2.6 million parameters, roughly 2.4 GMACs (the README does not say per what; assumed per second of audio, to be measured). For scale, the pinned Parakeet encoder in `models.json` is about 652 MB. `ort` is already a dependency, so there is no new runtime. Quire's manifest already pins model files by URL, size and SHA-256.
+* The ONNX model is streaming: it takes one spectrum frame plus a state vector and returns the cleaned frame plus the new state. The start state, normalisation values and sizes are stored in the ONNX file's metadata. The STFT, inverse STFT and overlap-add are outside the model: causal (no centring), Vorbis window, window twice the hop, 50 % overlap. The Python reference (`package/src/dpdfnet/stream.py` and `audio.py` in the DPDFNet repo) is about 300 lines and is the oracle for a Rust version. State must be reset between unrelated recordings.
+* Other places that take audio: `audio/import.rs` decodes a file, cuts it into speech pieces with the VAD and sends the pieces to the engine, so a cleaned copy would have to be made before the VAD. `retention/files.rs` deletes every top-level audio file in a meeting folder, so a cleaned copy saved there is covered by retention without new code (to be proven by a test).
+* Precedent for a measured, opt-in check on clips kept outside the repository: `diarization/accuracy_check.rs`.
+* What DPDFNet is not: it separates speech from non-speech noise. It does not separate one speaker from another and it is not an echo canceller, so without headphones the voices coming out of the laptop speakers stay in the microphone.
+
+### Decisions for you at this gate
+* **PV1. Spike first.** Recommended: yes. V1 is an offline measurement in a folder outside the repository, using DPDFNet's own Python package as is. No Quire code, no model in the app. Alternative: skip to a Rust build (slower to learn, same risk).
+* **PV2. Test material.** Recommended: the six AMI clips the accuracy check already uses (kept outside the repository, with their reference transcripts), plus noisy copies made by mixing fictional noise (fan, keyboard, street) in at 20, 10 and 5 dB. One extra clip with a quiet, distant talker, made by turning one voice down 20 dB, to test over-attenuation. No recording of a real meeting is used. Cleaned audio and scripts stay outside the repository; only the numbers go in the deviations log.
+* **PV3. What is measured.** Recommended: (a) word error rate for Parakeet and for the default Whisper model, on original and on cleaned audio, for `dpdfnet2_48khz_hr`, `dpdfnet8_48khz_hr` and, for comparison, RNNoise; (b) the level of the quiet talker before and after; (c) speaker-detection accuracy with the existing accuracy check, before and after; (d) speed, as the real-time factor (seconds of work per second of audio) on one thread on this Mac, later on the Windows PC; (e) a listening check by the owner on three clips, marked better, same or worse.
+* **PV4. Go and no-go.** Numbers confirmed by the owner on 2026-12-06, as proposed: cleaned audio may go to the transcriber only if overall error does not rise by more than 0.5 points and no clip gets worse by more than 2 points (the same bar as PP5.1), and it is clearly better on the 5 dB clips. Speaker detection: same 2-point bar. Live use only if the real-time factor stays under 0.2 on the slowest machine tried. If it fails for transcription but passes the listening check, only the playback copy (PV5, first option) goes ahead.
+* **PV5. Where it goes if the answer is go.** Recommended, in this order: (1) a "Clean up audio" action on a saved or imported meeting that writes a separate cleaned copy and never touches the original or the transcript; (2) the same step before the VAD when importing a file, as a setting; (3) the live microphone path, replacing the RNNoise processor, only if PV4 passes for transcription, and as a setting off by default. Alternative: stop after the spike and keep the current setup.
+* **PV6. Default.** Recommended: off everywhere. Microphone only, never system audio (remote people are already cleaned by the call app, and cleaning them twice risks artefacts).
+* **PV7. Download.** Recommended: the model is not in the installer; it downloads on first use through the existing manifest (new kind `denoise`, pinned URL, size and SHA-256), with the licence added to `THIRD_PARTY_NOTICES.md`.
+
+### Order of work
+* **V1** spike and report (PV1 to PV4). Output: a results table and a go, partial go or no-go note added to this section, and a deviations-log entry. Stop here for the owner's decision. No product code.
+* If go:
+* **V2** `voice_cleanup` module in Rust: causal STFT and inverse STFT, an `ort` session with the state vector, state reset, resampling with `rubato` when the source is not 48 kHz. Tests first: the Rust output must match the Python reference within a stated tolerance on a made-up test signal (tones plus noise, a few seconds, generated by a script, nothing recorded); state carries across chunk sizes; flush returns the tail; same length in and out.
+* **V3** model in the manifest and download (PV7), size and SHA-256 check, the licence line, a test that a wrong hash is refused.
+* **V4** "Clean up audio" for saved meetings and for import (PV5 items 1 and 2): cleaned copy next to the original, a clear name, a progress bar, cancel, a setting. Tests: original untouched, retention removes the copy, transcript-only meetings offer nothing to clean, cancel leaves no half file.
+* **V5** live microphone path (PV5 item 3), only if PV4 allows. The compile-time RNNoise flag becomes a setting; RNNoise stays as the cheaper choice. Touches the audio pipeline, so it gets its own commit and a recording test on both platforms.
+* **V6** close-out: `pnpm verify`, `cargo check --lib` and `cargo test --lib`, independent review against this plan, Playwright screenshots for any new screen, desktop release when asked.
+
+### Proof (what runs before anything is called done)
+* V1: the results table with the clips named by id only, the thresholds from PV4 applied, and the real-time factor measured.
+* V2 onward: the Rust and Python outputs agree on the test signal; the retention and original-untouched tests pass; `pnpm lint` (privacy and dashes) passes; for V5, a recording on the Mac and on the Windows PC.
+
+### Your checklist after Phase V
+* Listen to one imported noisy clip before and after "Clean up audio". Record a short call near a fan with the setting on and off and compare the transcripts. Have a second person speak from across the room and check their words are still there. On Windows, run the same and watch CPU use in Task Manager.
+
+### Risks
+* Cleaned audio can transcribe worse even when it sounds better. That is why PV4 has numbers and why the transcriber keeps the original unless the spike passes.
+* In a room with several people, a quiet or distant speaker is the one a denoiser removes first. The distant-talker clip is there to catch this.
+* Speed on older Windows machines is unknown. The live path is gated on a measured real-time factor.
+* The Windows installer is cross-built on the Mac and cannot be tested there, so every Windows item is on your checklist.
+* The model state must be reset between recordings and must see audio in order. Cleaning chunk by chunk after the VAD would cut the context and sound worse, so cleaning happens on the whole stream first.
+* Privacy: no real voice, meeting or clip enters the repository, a fixture, a screenshot or a release. If a test needs real audio, it stays in the private test folder and is described only by clip id and numbers.
+
+### Options rejected
+* Swapping RNNoise for DPDFNet outright in the live path before measuring: the same risk that switched RNNoise off, with a bigger model.
+* Cleaning system audio: remote voices are already processed, and the extra pass adds artefacts for no gain.
+* Using DPDFNet's TensorFlow Lite models or the Python package inside the app: `ort` is already shipped and a Python runtime would not be.
+* Using it to tell speakers apart: it is the wrong tool; speaker detection stays in `diarization/`.
