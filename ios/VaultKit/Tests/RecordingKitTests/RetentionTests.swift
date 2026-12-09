@@ -110,6 +110,37 @@ private func folder() -> URL { FileManager.default.temporaryDirectory.appendingP
     #expect(kept.audio.expires == nil)
 }
 
+// Phase W, W8: a recording the app never got to finish takes its length from the saved audio
+// when that is longer than the transcript, so the meeting's clock matches what was recorded.
+
+@Test func aRecordingCutShortTakesItsLengthFromTheSavedAudio() throws {
+    var session = RecordingSession(folder: folder(), title: "Cut short", started: t(2, 14), deviceID: "dev-1", transcriptOnly: false, retention: .keep)
+    try session.add(text: "One line", start: 2390, end: 2426)
+    var note = session.note(sidecar: nil)
+    #expect(note.durationS == 2426)
+    #expect(extendToAudio(&note, audioSeconds: 2700.4, now: t(3, 9), deviceID: "dev-2"))
+    #expect(note.durationS == 2700)
+    #expect(note.ended == timestampString(t(2, 14).addingTimeInterval(2700.4)))
+    #expect(note.updatedBy == "dev-2" && note.updated == timestampString(t(3, 9)))
+}
+
+@Test func theSavedAudioNeverShortensOrChangesWhatIsAlreadyRight() throws {
+    var session = RecordingSession(folder: folder(), title: "Done", started: t(2, 14), deviceID: "dev-1", transcriptOnly: false, retention: .keep)
+    try session.add(text: "One line", start: 2390, end: 2426)
+    let note = session.note(sidecar: nil)
+    var shorter = note
+    #expect(!extendToAudio(&shorter, audioSeconds: 2100, now: t(3, 9), deviceID: "dev-2"))
+    var close = note
+    #expect(!extendToAudio(&close, audioSeconds: 2427.5, now: t(3, 9), deviceID: "dev-2"), "a second or two is padding, not a missing tail")
+    var typed = note
+    typed.source = "typed"
+    #expect(!extendToAudio(&typed, audioSeconds: 5000, now: t(3, 9), deviceID: "dev-2"))
+    #expect(shorter == note && close == note && typed.durationS == note.durationS)
+    var nothing = note
+    #expect(!extendToAudio(&nothing, audioSeconds: .nan, now: t(3, 9), deviceID: "dev-2"))
+    #expect(nothing == note)
+}
+
 @Test func keepThisOneAndDeleteNowChangeTheNoteAsTheFormatSays() {
     var note = RecordingSession(folder: folder(), title: "Walk", started: t(2, 14), deviceID: "dev-1", transcriptOnly: false, retention: .d7).note(sidecar: nil)
     finalizeRecovered(&note, now: t(2, 15), deviceID: "dev-1")

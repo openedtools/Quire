@@ -20,6 +20,9 @@ struct QuireApp: App {
         }
         #endif
         clearOldSharedCopies()
+        // A recording iOS ended before Quire could stop it is said so in the report, and iOS's own account of how the app was ended is collected (Phase W, W8)
+        RecordingDiary.closeStale()
+        ExitReports.shared.start()
         let vault = VaultStore()
         let housekeeper = Housekeeper()
         _vault = State(initialValue: vault)

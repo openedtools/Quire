@@ -108,6 +108,18 @@ public func finalizeRecovered(_ note: inout Note, now: Date, deviceID: String) {
     touch(&note, now: now, deviceID: deviceID)
 }
 
+/// A recording the app never got to finish: its length comes from the saved audio when that is
+/// more than a couple of seconds longer than the transcript, and its end from that length (the
+/// note kept only the last line's time). Returns whether the note changed. (Phase W, W8)
+@discardableResult
+public func extendToAudio(_ note: inout Note, audioSeconds: Double, now: Date, deviceID: String) -> Bool {
+    guard note.source == "recorded", audioSeconds.isFinite, audioSeconds > Double(note.durationS ?? 0) + 2 else { return false }
+    note.durationS = Int64(audioSeconds.rounded())
+    if let started = note.started.flatMap(parseTimestamp) { note.ended = timestampString(started.addingTimeInterval(audioSeconds)) }
+    touch(&note, now: now, deviceID: deviceID)
+    return true
+}
+
 /// "Keep this one": possible only while the audio is still kept (section 10, rule 1).
 @discardableResult
 public func keepAudio(_ note: inout Note, now: Date, deviceID: String) -> Bool {
