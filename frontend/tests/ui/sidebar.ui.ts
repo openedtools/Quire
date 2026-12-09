@@ -176,3 +176,116 @@ test('the folder button is reachable from the keyboard (F-NM-8)', async ({ page 
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/meeting-details\?id=meeting-new-/);
 });
+
+// Folders opened by a drag (Phase W, PW1): a folder a drag opened closes again when the pointer
+// leaves it, the folder the meeting lands in stays open, Escape or a cancelled drag closes what
+// the drag opened, and a folder the person opened by hand is never closed by a drag.
+const isOpen = (page: Page, name: string, open: boolean) =>
+  expect(folder(page, name)).toHaveAttribute('aria-expanded', open ? 'true' : 'false');
+
+/** Picks a meeting up and holds the button. */
+async function pickUp(page: Page, title: string) {
+  const box = (await meeting(page, title).boundingBox())!;
+  await page.mouse.move(box.x + 20, box.y + box.height / 2);
+  await page.mouse.down();
+}
+
+/**
+ * Moves the held meeting over a folder the way a person does: the rows slide when a folder opens
+ * or closes, so look again and keep going until the pointer is on the folder's row.
+ */
+async function moveOver(page: Page, target: ReturnType<typeof folder>) {
+  for (let i = 0; i < 3; i++) {
+    const box = (await target.boundingBox())!;
+    await page.mouse.move(box.x + 30, box.y + box.height / 2, { steps: 6 });
+    await page.waitForTimeout(60);
+  }
+}
+
+test('a closed folder opens after the meeting is held over it for 0.8 s, not before (PW1)', async ({ page }) => {
+  await open(page);
+  const target = (await folder(page, 'People').boundingBox())!;
+  await pickUp(page, 'Course design sync');
+  await page.mouse.move(target.x + 30, target.y + target.height / 2, { steps: 10 });
+  await page.waitForTimeout(650);
+  await isOpen(page, 'People', false);
+  await expect(folder(page, 'People')).toHaveAttribute('aria-expanded', 'true', { timeout: 2000 });
+  await page.mouse.up();
+});
+
+test('a folder the drag opened closes again when the pointer leaves it, and the drop folder stays open (PW1)', async ({ page }) => {
+  await open(page);
+  await pickUp(page, 'Course design sync');
+  await moveOver(page, folder(page, 'Planning'));
+  await expect(folder(page, 'Planning')).toHaveAttribute('aria-expanded', 'true', { timeout: 3000 });
+  await page.screenshot({ path: path.join(OUT, `42-sidebar-drag-opened-${test.info().project.name}.png`) });
+  await moveOver(page, folder(page, 'People'));
+  await isOpen(page, 'Planning', false);
+  await page.mouse.up();
+  await expect.poll(() => moves(page)).toEqual([{ meetingId: 'meeting-3', folderId: 'f2' }]);
+  await isOpen(page, 'People', true);
+  await isOpen(page, 'Planning', false);
+  await page.screenshot({ path: path.join(OUT, `43-sidebar-drag-dropped-${test.info().project.name}.png`) });
+});
+
+test('a folder that slid under a still pointer when another closed becomes the target (PW1)', async ({ page }) => {
+  await open(page);
+  await pickUp(page, 'Course design sync');
+  await moveOver(page, folder(page, 'Planning'));
+  await expect(folder(page, 'Planning')).toHaveAttribute('aria-expanded', 'true', { timeout: 3000 });
+  // One step down, onto the first of Planning's meetings: Planning closes and People slides up there
+  const planning = (await folder(page, 'Planning').boundingBox())!;
+  await page.mouse.move(planning.x + 30, planning.y + planning.height + 16);
+  await isOpen(page, 'Planning', false);
+  await expect(folder(page, 'People')).toHaveAttribute('data-drop-target', 'true');
+  await page.mouse.up();
+});
+
+test('Escape closes the folder the drag opened and nothing moves (PW1)', async ({ page }) => {
+  await open(page);
+  await pickUp(page, 'Course design sync');
+  await moveOver(page, folder(page, 'Planning'));
+  await expect(folder(page, 'Planning')).toHaveAttribute('aria-expanded', 'true', { timeout: 3000 });
+  await page.keyboard.press('Escape');
+  await isOpen(page, 'Planning', false);
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  expect(await moves(page)).toEqual([]);
+  await isOpen(page, 'People', false);
+});
+
+test('a cancelled drag closes the folder the drag opened (PW1)', async ({ page }) => {
+  await open(page);
+  await pickUp(page, 'Course design sync');
+  await moveOver(page, folder(page, 'People'));
+  await expect(folder(page, 'People')).toHaveAttribute('aria-expanded', 'true', { timeout: 3000 });
+  await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel')));
+  await isOpen(page, 'People', false);
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  expect(await moves(page)).toEqual([]);
+});
+
+test('a folder opened by hand is never closed by a drag (PW1)', async ({ page }) => {
+  await open(page);
+  await folder(page, 'Planning').click();
+  await isOpen(page, 'Planning', true);
+  await pickUp(page, 'Course design sync');
+  // Over the open folder, then on to another that the drag opens and closes
+  await moveOver(page, folder(page, 'Planning'));
+  await page.waitForTimeout(1000);
+  await isOpen(page, 'Planning', true);
+  await moveOver(page, folder(page, 'People'));
+  await expect(folder(page, 'People')).toHaveAttribute('aria-expanded', 'true', { timeout: 3000 });
+  await moveOver(page, folder(page, 'Planning'));
+  await isOpen(page, 'People', false);
+  await isOpen(page, 'Planning', true);
+  // Escape closes what the drag opened and leaves what was open before it
+  await moveOver(page, folder(page, 'People'));
+  await expect(folder(page, 'People')).toHaveAttribute('aria-expanded', 'true', { timeout: 3000 });
+  await page.keyboard.press('Escape');
+  await isOpen(page, 'People', false);
+  await isOpen(page, 'Planning', true);
+  await page.mouse.up();
+  expect(await moves(page)).toEqual([]);
+});
