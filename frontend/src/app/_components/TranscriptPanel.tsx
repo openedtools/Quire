@@ -9,9 +9,13 @@ import { useRecordingState } from '@/contexts/RecordingStateContext';
 import { usePermissionCheck } from '@/hooks/usePermissionCheck';
 import { ModalType } from '@/hooks/useModalState';
 import { useIsLinux } from '@/hooks/usePlatform';
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useLivePreview } from '@/lib/livePreview';
 import { HideTranscriptButton } from '@/components/MeetingDetails/useSplitLayout';
+
+/** How far above the end the transcript may be and still follow the newest words: the space kept
+ *  for the floating controls (pb-48, 12rem) plus a line. */
+const FOLLOW_SLACK_PX = 260;
 
 /**
  * TranscriptPanel Component
@@ -39,6 +43,30 @@ export function TranscriptPanel({
   const { checkPermissions, isChecking, hasSystemAudio, hasMicrophone } = usePermissionCheck();
   const isLinux = useIsLinux();
   const livePreview = useLivePreview(isRecording);
+
+  // While recording, keep the newest words in view above the floating controls. The transcript
+  // grows as lines arrive and as the last line is typed, so follow the bottom whenever the person
+  // has not scrolled up (within the space reserved for the controls).
+  useEffect(() => {
+    const panel = transcriptContainerRef.current;
+    const body = panel?.querySelector<HTMLElement>('[data-transcript-body]');
+    if (!panel || !body || !isRecording) return;
+    let following = true;
+    const onScroll = () => {
+      following = panel.scrollHeight - panel.scrollTop - panel.clientHeight <= FOLLOW_SLACK_PX;
+    };
+    const follow = () => {
+      if (following) panel.scrollTop = panel.scrollHeight;
+    };
+    panel.addEventListener('scroll', onScroll, { passive: true });
+    const observer = new ResizeObserver(follow);
+    observer.observe(body);
+    follow();
+    return () => {
+      panel.removeEventListener('scroll', onScroll);
+      observer.disconnect();
+    };
+  }, [isRecording, transcriptContainerRef]);
 
   // Convert transcripts to segments for virtualized view
   const segments = useMemo(() =>
@@ -109,7 +137,7 @@ export function TranscriptPanel({
 
       {/* Transcript content */}
       {/* While recording the controls float over the bottom, so the newest line scrolls to rest above them */}
-      <div className={isRecording ? 'pb-48' : 'pb-20'}>
+      <div data-transcript-body className={isRecording ? 'pb-48' : 'pb-20'}>
         <div className="flex justify-center">
           <div className="w-2/3 max-w-[750px]">
             <VirtualizedTranscriptView

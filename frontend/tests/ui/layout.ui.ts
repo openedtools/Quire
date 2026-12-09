@@ -194,13 +194,18 @@ test('recording: a growing transcript never overlaps itself and rests above the 
     for (let i = 1; i < ordered.length; i++) expect(ordered[i].top).toBeGreaterThanOrEqual(ordered[i - 1].bottom - 1);
   };
   // Lines come in a few seconds apart (some close enough to join a paragraph), enough to scroll
-  for (let i = 0; i < 24; i++) {
+  for (let i = 0; i < 60; i++) {
     const start = i * (i % 3 === 0 ? 6 : 2);
     await emit('transcript-update', { text: `Line number ${i} is said here and it carries on for a little while longer so it wraps.`, timestamp: '10:00:00', source: 'Audio', sequence_id: i + 1, chunk_start_time: start, is_partial: false, confidence: 0.9, audio_start_time: start, audio_end_time: start + 1.5, duration: 1.5 });
     await page.waitForTimeout(60);
     await expectNoOverlap();
   }
   await page.waitForTimeout(2500); // the typewriter finishes the last line
+  // The transcript follows the newest words without anyone scrolling (2026-12-03)
+  const newest = await live.locator('[id^="segment-"]').last().boundingBox();
+  const newestMid = newest ? newest.y + newest.height / 2 : 0;
+  const controlsAt = (await page.getByRole('button', { name: /Stop recording/ }).boundingBox())!.y;
+  expect(newestMid).toBeLessThan(controlsAt);
   await expectNoOverlap();
   const lastBottom = Math.max(...(await live.locator('[id^="segment-"]').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().bottom))));
   const controls = (await page.getByRole('button', { name: /Stop recording/ }).boundingBox())!;
