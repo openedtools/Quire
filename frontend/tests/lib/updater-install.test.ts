@@ -8,6 +8,7 @@ mock.module('@tauri-apps/plugin-updater', () => ({ check: async () => null }));
 mock.module('@tauri-apps/api/core', () => ({ invoke: async () => false }));
 
 const { installUpdate, RECORDING_BLOCKS_INSTALL } = await import('../../src/lib/updater');
+const { recordingBusyStatus, setRecordingBusy } = await import('../../src/lib/recordingBusy');
 
 function fakeUpdate() {
   const log: string[] = [];
@@ -15,7 +16,7 @@ function fakeUpdate() {
 }
 const answers = (...values: boolean[]) => async () => values.shift() ?? false;
 
-beforeEach(() => { restarts.length = 0; });
+beforeEach(() => { restarts.length = 0; setRecordingBusy(false); });
 
 describe('installUpdate', () => {
   test('no recording: downloads, installs, restarts', async () => {
@@ -39,5 +40,29 @@ describe('installUpdate', () => {
     await installUpdate(update as never, answers(false, false));
     expect(log).toEqual(['download', 'install']);
     expect(restarts.length).toBe(1);
+  });
+
+  test('a failed install downloads again next time', async () => {
+    const log: string[] = [];
+    let fail = true;
+    const update = { download: async () => { log.push('download'); }, install: async () => { if (fail) throw new Error('disk full'); log.push('install'); } };
+    await expect(installUpdate(update as never, answers(false, false))).rejects.toThrow('disk full');
+    fail = false;
+    await installUpdate(update as never, answers(false, false));
+    expect(log).toEqual(['download', 'download', 'install']);
+  });
+
+  test('while the page still stops or saves a meeting, installing waits (Rust has already finished)', async () => {
+    const { log, update } = fakeUpdate();
+    setRecordingBusy(true);
+    await expect(installUpdate(update as never)).rejects.toThrow(RECORDING_BLOCKS_INSTALL);
+    expect(log).toEqual([]);
+  });
+});
+
+describe('recordingBusyStatus', () => {
+  test('busy from starting until the meeting is saved', () => {
+    for (const s of ['starting', 'recording', 'stopping', 'processing', 'saving']) expect(recordingBusyStatus(s)).toBe(true);
+    for (const s of ['idle', 'completed', 'error']) expect(recordingBusyStatus(s)).toBe(false);
   });
 });
