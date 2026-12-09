@@ -289,3 +289,25 @@ test('a folder opened by hand is never closed by a drag (PW1)', async ({ page })
   await page.mouse.up();
   expect(await moves(page)).toEqual([]);
 });
+
+test('the folder a held meeting is dropped into stays open and never closes on the way (PW1)', async ({ page }) => {
+  await open(page);
+  await pickUp(page, 'Course design sync');
+  await moveOver(page, folder(page, 'People'));
+  await expect(folder(page, 'People')).toHaveAttribute('aria-expanded', 'true', { timeout: 3000 });
+  // From here on record every change to People: dropping must not close it, not even for a moment
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { __peopleOpen: string[] }).__peopleOpen = seen;
+    const row = document.querySelector('[data-drop-key="f2"]')!;
+    new MutationObserver(() => seen.push(row.getAttribute('aria-expanded') ?? '')).observe(row, {
+      attributes: true,
+      attributeFilter: ['aria-expanded'],
+    });
+  });
+  await page.mouse.up();
+  await expect.poll(() => moves(page)).toEqual([{ meetingId: 'meeting-3', folderId: 'f2' }]);
+  await isOpen(page, 'People', true);
+  const seen = await page.evaluate(() => (window as unknown as { __peopleOpen: string[] }).__peopleOpen);
+  expect(seen).not.toContain('false');
+});
