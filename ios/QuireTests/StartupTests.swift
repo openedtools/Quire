@@ -35,6 +35,27 @@ import Testing
     #expect(await transcriber.isReady == false)
 }
 
+private var realModel: URL? {
+    ProcessInfo.processInfo.environment["QUIRE_MODEL_DIR"].map { URL(fileURLWithPath: $0) }
+}
+
+/// With the real model: prepared once, safe to ask for at the same moment from several places, and
+/// the first real transcription afterwards still works.
+@Test(.enabled(if: realModel != nil, "set TEST_RUNNER_QUIRE_MODEL_DIR to the model folder"))
+func theRealModelIsPreparedOnceAndStillTranscribes() async throws {
+    let transcriber = Transcriber()
+    let started = Date()
+    try await withThrowingTaskGroup(of: Void.self) { group in
+        for _ in 0..<3 { group.addTask { try await transcriber.prepare(from: realModel!) } }
+        try await group.waitForAll()
+    }
+    print("prepare with the real model took \(Date().timeIntervalSince(started)) s")
+    #expect(await transcriber.isReady)
+    let clip = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/garden-benches.m4a")
+    let text = try await transcriber.transcribe(try readSamples(from: clip)).lowercased()
+    #expect(text.contains("garden club"))
+}
+
 @Test @MainActor func aNewRecorderIsNotPreparingTheModel() {
     let recorder = Recorder(transcriber: Transcriber())
     #expect(recorder.preparingModel == false)
