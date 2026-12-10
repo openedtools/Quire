@@ -35,6 +35,9 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '
 import { saveWithRemoteConfirmation } from '@/lib/cloud';
 import { SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN } from '@/lib/sidebarWidth';
 
+/** How long a dragged meeting is held over a closed folder before the folder opens (plan PW1). */
+const FOLDER_OPEN_HOLD_MS = 800;
+
 const Sidebar: React.FC = () => {
   const router = useRouter();
   const pathname = usePathname();
@@ -69,6 +72,8 @@ const Sidebar: React.FC = () => {
   const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suppressClick = useRef(false);
   const dragCleanup = useRef<(() => void) | null>(null);
+  // Looks again at what is under the pointer; set while a meeting is being dragged (plan PW1)
+  const dragRetarget = useRef<(() => void) | null>(null);
   const clearOpenTimer = () => {
     if (openTimer.current) clearTimeout(openTimer.current);
     openTimer.current = null;
@@ -136,6 +141,18 @@ const Sidebar: React.FC = () => {
 
   const expandFolder = (folderId: string) =>
     setExpandedFolders(prev => (prev.has(folderId) ? prev : new Set(prev).add(folderId)));
+  const collapseFolders = (folderIds: string[]) =>
+    setExpandedFolders(prev => {
+      const next = new Set(prev);
+      folderIds.forEach(id => next.delete(id));
+      return next.size === prev.size ? prev : next;
+    });
+
+  // Rows slide when a folder opens or closes. During a drag, look again at what is under the
+  // still pointer, so the highlight and the hold timer follow the folder that slid there.
+  useEffect(() => {
+    dragRetarget.current?.();
+  }, [expandedFolders]);
 
   const handleFolderDialogSubmit = async (name: string): Promise<boolean> => {
     if (!folderDialog) return false;
@@ -646,14 +663,23 @@ const Sidebar: React.FC = () => {
     const startY = e.clientY;
     let dragging = false;
     let current: string | null = null;
+    let last = { x: startX, y: startY };
+    // Folders this drag opened (plan PW1). A folder the person had open is never in here, so a
+    // drag never closes it.
+    const opened = new Set<string>();
 
-    const finish = () => {
+    // Closes what this drag opened, except the folder the meeting is dropped into
+    const finish = (keep: string | null = null) => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', cancel);
       window.removeEventListener('keydown', onKey);
       dragCleanup.current = null;
+      dragRetarget.current = null;
       clearOpenTimer();
+      const close = [...opened].filter((id) => id !== keep);
+      opened.clear();
+      if (close.length) collapseFolders(close);
       setDropTarget(null);
       setDrag(null);
     };
@@ -661,32 +687,45 @@ const Sidebar: React.FC = () => {
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') finish();
     };
+    const update = () => {
+      const target = targetAt(last.x, last.y);
+      const key = target?.key ?? null;
+      if (key === current) return;
+      const left = current;
+      current = key;
+      setDropTarget(key);
+      clearOpenTimer();
+      // A folder this drag opened closes again when the pointer leaves it
+      if (left && opened.delete(left)) collapseFolders([left]);
+      // A closed folder opens when the meeting is held over it
+      if (key && key !== 'unfile' && !target!.open) {
+        openTimer.current = setTimeout(() => {
+          opened.add(key);
+          expandFolder(key);
+        }, FOLDER_OPEN_HOLD_MS);
+      }
+    };
     const onMove = (ev: PointerEvent) => {
+      last = { x: ev.clientX, y: ev.clientY };
       if (!dragging) {
         if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 5) return;
         dragging = true;
+        dragRetarget.current = update;
       }
       setDrag({ meetingId, title, x: ev.clientX, y: ev.clientY });
-      const target = targetAt(ev.clientX, ev.clientY);
-      const key = target?.key ?? null;
-      if (key !== current) {
-        current = key;
-        setDropTarget(key);
-        clearOpenTimer();
-        // A closed folder opens when the meeting is held over it
-        if (key && key !== 'unfile' && !target!.open) openTimer.current = setTimeout(() => expandFolder(key), 500);
-      }
+      update();
     };
     const onUp = async (ev: PointerEvent) => {
       const wasDragging = dragging;
       const target = wasDragging ? targetAt(ev.clientX, ev.clientY) : null;
-      finish();
+      const folderId = target && target.key !== 'unfile' ? target.key : null;
+      // The folder the meeting is dropped into stays open
+      finish(folderId);
       if (!wasDragging) return;
       // The click that ends a drag must not open the meeting
       suppressClick.current = true;
       setTimeout(() => { suppressClick.current = false; }, 0);
       if (!target) return;
-      const folderId = target.key === 'unfile' ? null : target.key;
       const currentFolder = meetings.find((m) => m.id === meetingId)?.folder_id ?? null;
       if (currentFolder === folderId) return;
       if ((await moveMeetingToFolder(meetingId, folderId)) && folderId) expandFolder(folderId);
