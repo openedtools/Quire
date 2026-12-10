@@ -108,6 +108,9 @@ final class Recorder {
     var heatHeld: Bool { heat != .normal }
     /// What the heat means for this recording, shown on its own line beside other notes
     private(set) var heatNote: String?
+    /// The speech model is being prepared before the microphone starts (the first run after an
+    /// update can take a minute); the recording screen says so instead of sitting silent
+    private(set) var preparingModel = false
     /// Seconds of speech waiting to be transcribed, the piece being transcribed included (Ask
     /// waits while this is over 10 s)
     var backlogSeconds: Double { queue.reduce(workingSeconds) { $0 + $1.end - $1.start } }
@@ -134,6 +137,7 @@ final class Recorder {
     private var tapInstalled = false
     private var thermalObserver: NSObjectProtocol?
     private var working = false
+    private var firstPieceLogged = false
     private var startedAt = Date()
     private var pausedTotal: Double = 0
     private var pausedAt: Date?
@@ -177,13 +181,23 @@ final class Recorder {
 
     func start(title: String, transcriptOnly: Bool, modelDirectory: URL, retention: Retention, folderID: String?, kind: String? = nil, resume: VaultMeeting? = nil) async {
         guard phase == .idle else { return }
+        var step = "microphone"
         do {
             guard await AVAudioApplication.requestRecordPermission() else {
                 phase = .failed("Quire needs the microphone to record. Allow it in Settings, Privacy, Microphone.")
                 return
             }
             guard !cancelled else { return }
-            try await transcriber?.load(from: modelDirectory)
+            // The model is prepared (loaded and warmed up once) before the microphone starts, so the
+            // first lines are not held up by it. Usually it is ready already: the app prepares it
+            // when it opens. If not, the screen says so while this waits for the same work.
+            step = "speech model"
+            if let transcriber {
+                if !(await transcriber.isReady) { preparingModel = true }
+                defer { preparingModel = false }
+                try await transcriber.prepare(from: modelDirectory)
+            }
+            step = "audio"
             guard !cancelled else { return }
             let audioSession = AVAudioSession.sharedInstance()
             try audioSession.setCategory(.record, mode: .default, options: [.allowBluetoothHFP])
@@ -279,8 +293,21 @@ final class Recorder {
             appendPart = nil
             session = nil
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-            phase = .failed("The recording could not start.")
+            transcriptionLog.error("start failed at \(step, privacy: .public): \(failureKind(error), privacy: .public)")
+            phase = .failed(Recorder.startFailureMessage(step: step, error: error))
         }
+    }
+
+    /// Why a start failed, in plain words with the step and a short error label, so a failure can be
+    /// told apart from the next one (it used to say only that the recording could not start).
+    nonisolated static func startFailureMessage(step: String, error: Error) -> String {
+        "The recording could not start (\(step): \(failureKind(error))). Close Quire and try again."
+    }
+
+    /// The line shown while speech waits for the model, or nil when nothing is behind. It stays
+    /// quiet for the normal wait of one piece (a piece is cut at 14 s at the longest).
+    nonisolated static func catchingUpNote(backlogSeconds: Double) -> String? {
+        backlogSeconds >= 20 ? "Catching up: \(Int(backlogSeconds.rounded())) s of speech waiting to be transcribed." : nil
     }
 
     /// A call or another app taking the microphone, or the microphone itself changing (a headset
@@ -370,10 +397,16 @@ final class Recorder {
         workingSeconds = piece.end - piece.start
         let samples = piece.samples
         let transcribe = transcribe
+        let began = Date()
         Task {
             // One retry: the Neural Engine can refuse a request while the phone is busy
             var text = try? await transcribe(samples)
             if text == nil { text = try? await transcribe(samples) }
+            if !firstPieceLogged {
+                firstPieceLogged = true
+                let took = Date().timeIntervalSince(began)
+                transcriptionLog.info("first piece: \(piece.end - piece.start, format: .fixed(precision: 1)) s of speech took \(took, format: .fixed(precision: 1)) s, \(text == nil ? "failed" : "ok", privacy: .public)")
+            }
             if let text {
                 do {
                     try session?.add(text: text, start: piece.start, end: piece.end)

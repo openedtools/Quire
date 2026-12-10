@@ -106,6 +106,10 @@ struct RecordingView: View {
                 }
             }
             if let note = recorder.interruptionNote { Text(note).font(.footnote).foregroundStyle(Theme.warning) }
+            if recorder.phase == .recording || recorder.phase == .paused,
+               let behind = Recorder.catchingUpNote(backlogSeconds: recorder.backlogSeconds) {
+                Label(behind, systemImage: "waveform").font(.footnote).foregroundStyle(Theme.inkMuted)
+            }
             if let heat = recorder.heatNote {
                 Label(recorder.phase == .finishing && recorder.minutesLeft > 0 ? "\(heat) About \(recorder.minutesLeft) min left." : heat, systemImage: "thermometer.medium")
                     .font(.footnote).foregroundStyle(Theme.warning)
@@ -193,7 +197,10 @@ struct RecordingView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     if recorder.lines.isEmpty {
-                        Text(statusText).foregroundStyle(Theme.inkMuted)
+                        HStack(alignment: .top, spacing: 10) {
+                            if recorder.preparingModel { ProgressView() }
+                            Text(statusText).foregroundStyle(Theme.inkMuted)
+                        }
                     }
                     ForEach(Array(recorder.lines.enumerated()), id: \.offset) { index, line in
                         HStack(alignment: .top, spacing: 8) {
@@ -218,7 +225,11 @@ struct RecordingView: View {
         switch recorder.phase {
         case let .failed(message): return message
         case .finishing: return "Finishing the transcript"
-        default: return "The transcript appears here after each pause."
+        default:
+            if recorder.preparingModel {
+                return "Getting ready to transcribe. The first time after an update this can take a minute. Recording starts as soon as it is ready."
+            }
+            return "The transcript appears here after each pause."
         }
     }
 }

@@ -253,6 +253,12 @@ struct RootView: View {
             continueRequest.meetingID = nil
             continueMeeting(id)
         }
+        // Prepare the speech model as soon as it is available, so the slow first run after an
+        // update happens here and not at the start of a meeting
+        .task(id: models.state == .ready) {
+            guard models.state == .ready else { return }
+            try? await transcriber.prepare(from: models.directory)
+        }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(isPresented: $showStart) {
             RecordStartView { transcriptOnly, folderID in

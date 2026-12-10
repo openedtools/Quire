@@ -308,7 +308,7 @@ struct SummaryModelSection: View {
             }
         }
         if let keyProblem { Text(keyProblem).font(.footnote).foregroundStyle(Theme.warning) }
-        Text("Kept in this iPhone's Keychain only, never shown again. Billing is with \(provider.company), separate from any chat subscription.")
+        Text("This key is for summaries and Ask only. Recording and transcription always happen on this iPhone. Kept in this iPhone's Keychain only, never shown again. Billing is with \(provider.company), separate from any chat subscription.")
             .font(.footnote).foregroundStyle(Theme.inkMuted)
     }
 }
