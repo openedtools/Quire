@@ -10,17 +10,36 @@ Meeting notes that stay on your computer.
 
 </div>
 
-Quire is a private, local-first meeting recorder for the desktop. It records your microphone and your computer's audio, transcribes on your own computer, and keeps your notes, summaries and transcripts in a database on that computer. Nothing leaves it unless you choose a cloud model or a synced folder.
+Quire is a private, local-first meeting recorder for the desktop, with an iPhone companion app. It records your microphone and your computer's audio, transcribes on your own computer, and keeps your notes, summaries and transcripts in a database on that computer. Nothing leaves it unless you switch on a cloud service or choose a synced folder. The cloud switch is off on a fresh install.
 
 ## What it does
 
-* **Transcribes locally** with Parakeet or Whisper models that you download once.
-* **My notes**: type your own notes before, during and after a meeting; summaries build on them.
-* **Summaries and Ask**: summarise a meeting or ask questions about it with a built-in local model, Ollama or LM Studio. Answers cite the times they came from.
-* **Speakers and people**: detect who spoke, name them once, and find every meeting a person was in.
-* **Folders** to organise meetings, and **New meeting** to start taking notes before you record.
+**Recording and transcription**
+
+* **Transcribes locally** with Parakeet or Whisper models that you download once, with words showing live as they are spoken.
+* **Optional live cloud transcription with Soniox**: add your own Soniox key under Transcription and the speech in your recordings streams to Soniox during the meeting, with its speaker labels. It is labelled "Sends audio to Soniox", is unavailable while the cloud switch is off, and carries on with the local model if the connection drops. Local Parakeet stays the default.
+* **Record my thoughts**: a second way to start that saves a short thought as a normal meeting, then offers to turn it into one clear prompt.
+* **Continue recording** onto a meeting you already stopped; a divider marks the join and the summary can be made again.
+* **Speakers and people**: detect who spoke, name them once, and find every meeting a person was in. A people map shows who meets with whom, what each person committed to, and topics shared across meetings, found only when you ask.
+
+**Notes, summaries and questions**
+
+* **My notes**: free-form notes you type before, during and after a meeting, with pictures (add, paste or drop an image). Summaries build on them.
+* **Summaries and Ask**: summarise a meeting or ask questions about it, and answers cite the times they came from. Use the built-in local model, Ollama, LM Studio or another server you run, or switch on the cloud and bring your own key for **OpenAI, Claude, Gemini, Groq or OpenRouter**. A cost guide shows the rough price of one hour-long meeting for each provider and model, with the date the prices were checked.
+* **Which model suits this computer**: a guide that reads your memory and graphics and has a Test speed button. On Windows, summaries can use a graphics card through Vulkan and fall back to the processor; that part has not been tested on a real PC yet.
+* **Automatic names** for meetings, with a pattern you set, and **Check transcript**, a list of likely mistakes you accept or skip.
+* **Copy notes + transcript** in one click, to give to another AI, with options for timestamps, speaker names and paragraphs.
+
+**Organising and keeping**
+
+* **Folders** to organise meetings: drag meetings in, resize the sidebar, and pick a folder when you start a **New meeting** to take notes before you record.
 * **Markdown export**: every meeting as a readable `.md` file in a folder you choose, for Obsidian or another notes app. Files you edit there are never overwritten.
+* **Your audio, your rules**: keep recordings, delete them after a number of days, or keep the transcript only. A consent reminder shows before you record.
+* **The iPhone app** records and transcribes on the phone with a speech model that runs there, can summarise and answer questions with your own cloud key, and keeps meetings in a vault folder you choose. It is not on the App Store: you build it from `ios/` or test it through TestFlight. Meetings made on the phone do not come back to the desktop yet.
+* **Updates inside the app**: open About and press Check for updates. Each update is checked against a signing key built into the app.
 * A calm paper look in light and dark.
+
+**What leaves your computer.** With the cloud switch off, nothing does except what you start yourself, such as a model download or Check for updates (automatic update checks are off unless you turn them on). With it on, summaries and questions send the transcript and your notes to the provider you choose, and Soniox, if chosen, gets the speech. Keys are kept in the Mac Keychain or Windows Credential Manager, never in the database. Recordings stay on this computer.
 
 ## Installing
 
@@ -41,12 +60,19 @@ Built in phases, each with its own spec, plan, tests and independent review (`in
 
 | Phase | Content | State |
 |---|---|---|
-| A | Own identity, data folder, paper look, clean-up | Done |
-| D | My notes, Ask, notes-first meetings | Done |
-| M | Markdown export for Obsidian | Done |
-| B | Audio retention, transcript-only mode, consent reminder | Planned |
-| C | Models screen, cloud switch, key storage | Planned |
-| E, F | Shared vault with the iPhone app, then two-way sync | Planned |
+| A, R, K | Own identity, data folder, paper look, clean-up | Done |
+| D, M | My notes, Ask, Markdown export for Obsidian | Done |
+| B | Audio retention, transcript-only mode, consent reminder | Done |
+| C | Models screen, cloud switch, keys in the system credential store | Done |
+| Q | Gemini and a cost guide, live transcription with Soniox, graphics card on Windows | Done (graphics card not yet tested on a real PC) |
+| E | Vault export for the iPhone app | Done |
+| L, N, P, S | Automatic names, model guide, Check transcript, thought mode, one-tap record, free-form notes, copy for another AI, drag into folders | Done |
+| G, C2 | People map, Continue recording | Done |
+| U | Check for updates inside the app | Done |
+| iPhone | Recording and transcription on the phone, retention, cloud summaries, folders, Continue recording | Done, tested through TestFlight |
+| F | Two-way sync between the desktop and the iPhone | Planned |
+| W | Fixes from using 0.8.1: the folder drag, a steadier iPhone start, an iPhone recording report | Done (0.8.3); find and replace, paste a summary and sub-folders are planned |
+| V | Voice clean-up with DPDFNet, measured first | Draft, not approved |
 
 ## Building from source
 
