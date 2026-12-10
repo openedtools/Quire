@@ -960,6 +960,7 @@ struct SettingsView: View {
                 Section("Transcription") { ModelRow(askCellular: $askCellular) }
                 Section("Recording") {
                     NavigationLink("Telling people you're recording") { ConsentGuideView() }
+                    NavigationLink("Recording report") { RecordingReportView() }
                 }
                 CloudSwitchSection()
                 SummaryModelSection()

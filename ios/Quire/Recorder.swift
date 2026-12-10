@@ -145,6 +145,15 @@ final class Recorder {
     private var observers: [NSObjectProtocol] = []
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
     private var cancelled = false
+    // The recording report and the microphone watchdog (Phase W, W8)
+    private var diary: RecordingDiary?
+    private var lastBufferAt = Date()
+    private var lastTickAt = Date()
+    private var lastBeatAt: Double = 0
+    private var samplesReceived = 0
+    private var buffersSinceBeat = 0
+    private var audioWriteFailures = 0
+    private var micRestarts = 0
     private let format16k = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false)!
 
     init(transcriber: Transcriber) {
@@ -257,6 +266,11 @@ final class Recorder {
             try session?.save()
             meetingID = s.id
             phase = .recording
+            CutShort.add(s.id)
+            diary = RecordingDiary()
+            lastBufferAt = Date()
+            lastTickAt = Date()
+            report("start", "sample-rate=\(Int(inputFormat.sampleRate)) mode=\(s.mode) \(snapshot())")
             if cancelled {
                 // Closed in the instant the microphone came on: save the empty start and stop
                 await stop()
@@ -271,6 +285,7 @@ final class Recorder {
             }
         } catch {
             // Nothing was recorded: leave no empty meeting and no microphone in use
+            if let id = session?.id { CutShort.remove(id) }
             if tapInstalled { engine.inputNode.removeTap(onBus: 0) }
             engine.stop()
             removeObservers()
@@ -306,8 +321,63 @@ final class Recorder {
 
     /// The line shown while speech waits for the model, or nil when nothing is behind. It stays
     /// quiet for the normal wait of one piece (a piece is cut at 14 s at the longest).
+    enum WatchdogAction: Equatable { case none, restart, giveUp }
+
+    /// The microphone sends sound all the time while recording, even in a silent room. Six seconds
+    /// of nothing means it stopped without telling the app: restart it, up to three times.
+    nonisolated static func watchdogAction(silentSeconds: Double, restartsUsed: Int) -> WatchdogAction {
+        guard silentSeconds >= 6 else { return .none }
+        return restartsUsed < 3 ? .restart : .giveUp
+    }
+
+    nonisolated static let silentMicNote = "The recording stopped because the microphone stopped sending sound and could not be restarted. What was recorded is saved."
+
     nonisolated static func catchingUpNote(backlogSeconds: Double) -> String? {
         backlogSeconds >= 20 ? "Catching up: \(Int(backlogSeconds.rounded())) s of speech waiting to be transcribed." : nil
+    }
+
+    private func report(_ kind: String, _ detail: String = "") {
+        diary?.note(kind, detail, elapsed: recordedSeconds)
+    }
+
+    private var audioFileURL: URL? { appendPart?.part ?? session?.audioURL }
+
+    private func currentInput() -> String {
+        AVAudioSession.sharedInstance().currentRoute.inputs.first?.portType.rawValue ?? "none"
+    }
+
+    /// The phone's health and the recording's progress in one line of the report: no text, no names
+    private func snapshot() -> String {
+        let memory = RecordingDiary.memory()
+        let audioSeconds = file.map { String(Int(Double($0.length) / 16_000)) + "s" } ?? "none"
+        let bytes = audioFileURL.flatMap { try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize } ?? 0
+        return "timeline=\(Int(Double(samplesReceived) / 16_000))s audio-file=\(audioSeconds) \(bytes)B write-failures=\(audioWriteFailures) buffers=\(buffersSinceBeat) "
+            + "mem=\(memory.used)MB headroom=\(memory.headroom)MB heat=\(RecordingDiary.thermalName(ProcessInfo.processInfo.thermalState)) "
+            + "low-power=\(ProcessInfo.processInfo.isLowPowerModeEnabled ? "yes" : "no") app=\(RecordingDiary.appState()) "
+            + "engine=\(engine.isRunning ? "running" : "stopped") input=\(currentInput()) waiting=\(Int(backlogSeconds))s"
+    }
+
+    /// The microphone went quiet without a word from iOS: stop the engine, build the tap again for
+    /// whatever the microphone is now, and start. A short gap is left in the audio.
+    private func restartMicrophone() -> Bool {
+        engine.stop()
+        engine.inputNode.removeTap(onBus: 0)
+        do {
+            try AVAudioSession.sharedInstance().setActive(true)
+            let input = engine.inputNode
+            let inputFormat = input.outputFormat(forBus: 0)
+            guard inputFormat.sampleRate > 0, let converter = TapConverter(from: inputFormat, to: format16k) else { return false }
+            input.installTap(onBus: 0, bufferSize: 4096, format: inputFormat,
+                             block: Recorder.tapBlock(converter) { [weak self] converted in
+                                 Task { @MainActor in self?.handle(converted) }
+                             })
+            tapInstalled = true
+            engine.prepare()
+            try engine.start()
+            return true
+        } catch {
+            return false
+        }
     }
 
     /// A call or another app taking the microphone, or the microphone itself changing (a headset
@@ -316,14 +386,40 @@ final class Recorder {
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
             let began = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue
-            if began { Task { @MainActor in await self?.stop(note: "The recording stopped because another app or a call took the microphone. What was recorded is saved.") } }
+            let reason = (note.userInfo?[AVAudioSessionInterruptionReasonKey] as? UInt).map(String.init) ?? "none"
+            Task { @MainActor in
+                self?.report(began ? "interruption-began" : "interruption-ended", "reason=\(reason)")
+                if began { await self?.stop(note: "The recording stopped because another app or a call took the microphone. What was recorded is saved.") }
+            }
+        })
+        // Things that do not stop the recording but may explain why it ended: the report keeps them
+        let events: [(NSNotification.Name, String)] = [
+            (AVAudioSession.mediaServicesWereLostNotification, "media-services-lost"),
+            (AVAudioSession.mediaServicesWereResetNotification, "media-services-reset"),
+            (UIApplication.didReceiveMemoryWarningNotification, "memory-warning"),
+            (UIApplication.didEnterBackgroundNotification, "app-to-background"),
+            (UIApplication.willEnterForegroundNotification, "app-to-front"),
+            (UIApplication.protectedDataWillBecomeUnavailableNotification, "phone-locking"),
+            (UIApplication.protectedDataDidBecomeAvailableNotification, "phone-unlocked"),
+            (NSNotification.Name.NSProcessInfoPowerStateDidChange, "power-mode-changed"),
+        ]
+        for (name, kind) in events {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.report(kind, self?.snapshot() ?? "") }
+            })
+        }
+        observers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
+            let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).map(String.init) ?? "none"
+            Task { @MainActor in self?.report("route-change", "reason=\(reason) input=\(self?.currentInput() ?? "?")") }
         })
         // Heat is watched until the transcript is finished, not only while recording
         thermalObserver = center.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in await self?.applyHeat(ProcessInfo.processInfo.thermalState) }
         }
         observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
-            Task { @MainActor in await self?.stop(note: "The recording stopped because the microphone changed (a headset was connected or removed). What was recorded is saved.") }
+            Task { @MainActor in
+                self?.report("engine-configuration-changed", "input=\(self?.currentInput() ?? "?")")
+                await self?.stop(note: "The recording stopped because the microphone changed (a headset was connected or removed). What was recorded is saved.") }
         })
     }
 
@@ -342,6 +438,7 @@ final class Recorder {
     /// waits until it cools. Takes the state as a value so tests can pass one.
     func applyHeat(_ state: ProcessInfo.ThermalState) async {
         let action = heatAction(state)
+        report("heat", "now=\(RecordingDiary.thermalName(state)) action=\(action)")
         guard action != heat else { return }
         heat = action
         switch action {
@@ -360,16 +457,55 @@ final class Recorder {
     }
 
     private func tick() {
+        let now = Date()
+        let gap = now.timeIntervalSince(lastTickAt)
+        lastTickAt = now
         guard phase == .recording else { return }
         elapsed = recordedSeconds
+        if gap > 3 {
+            // This clock ticks every quarter second: a long gap means the app itself was not running
+            report("app-was-frozen", "for \(Int(gap.rounded())) s \(snapshot())")
+            lastBufferAt = now
+        }
+        if elapsed - lastBeatAt >= 30 {
+            lastBeatAt = elapsed
+            report("heartbeat", snapshot())
+            buffersSinceBeat = 0
+        }
+        switch Recorder.watchdogAction(silentSeconds: now.timeIntervalSince(lastBufferAt), restartsUsed: micRestarts) {
+        case .none:
+            break
+        case .restart:
+            micRestarts += 1
+            lastBufferAt = now
+            let worked = restartMicrophone()
+            report("microphone-silent", "restart \(micRestarts) \(worked ? "worked" : "failed") \(snapshot())")
+            if !worked { Task { await stop(note: Recorder.silentMicNote) } }
+        case .giveUp:
+            report("microphone-silent", "gave up after \(micRestarts) restarts \(snapshot())")
+            Task { await stop(note: Recorder.silentMicNote) }
+        }
     }
 
     /// Keeps a converted buffer in the file (unless transcript only) and feeds the pieces. Buffers
     /// already on their way when pause is pressed still count.
     private func handle(_ converted: Converted) {
         guard phase == .recording || phase == .paused else { return }
-        try? file?.write(from: converted.buffer)
+        lastBufferAt = Date()
+        buffersSinceBeat += 1
+        do {
+            try file?.write(from: converted.buffer)
+        } catch {
+            // Was silent: the audio file stopped growing with nothing said. Now counted, reported
+            // once on screen, and kept in the report
+            audioWriteFailures += 1
+            if audioWriteFailures == 1 {
+                report("audio-write-failed", "\(failureKind(error)) \(snapshot())")
+                interruptionNote = interruptionNote ?? "Quire could not save the audio from this point. The transcript continues. Check that the iPhone has free space."
+            }
+        }
         let samples = converted.samples
+        samplesReceived += samples.count
         var peak: Float = 0
         for s in samples { peak = max(peak, abs(s)) }
         level = level * 0.6 + peak * 0.4
@@ -413,9 +549,11 @@ final class Recorder {
                     if let segs = session?.segments { lines = segs }
                 } catch {
                     interruptionNote = "Quire could not save the latest line. Check that the iPhone has free space."
+                    report("line-not-saved", "at \(clock(piece.start))")
                 }
             } else {
                 interruptionNote = "A few seconds at \(clock(piece.start)) could not be transcribed."
+                report("piece-not-transcribed", "at \(clock(piece.start)) \(Int(piece.end - piece.start)) s")
             }
             working = false
             workingSeconds = 0
@@ -441,6 +579,7 @@ final class Recorder {
         guard phase == .paused, let pausedAt else { return }
         pausedTotal += Date().timeIntervalSince(pausedAt)
         self.pausedAt = nil
+        lastBufferAt = Date()
         do {
             try engine.start()
             phase = .recording
@@ -456,6 +595,7 @@ final class Recorder {
 
     func stop(note: String? = nil) async {
         guard phase == .recording || phase == .paused else { return }
+        report("stop", "\(note ?? "stopped by you") \(snapshot())")
         // Finishing the last lines may take a few seconds; keep running if the app goes to the background
         backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Finish the transcript") { [weak self] in
             Task { @MainActor in self?.endBackgroundTask() }
@@ -488,7 +628,8 @@ final class Recorder {
             interruptionNote = "Quire could not save the end of the recording. Check that the iPhone has free space."
         }
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        if let id = session?.id { InProgress.remove(id) }
+        if let id = session?.id { InProgress.remove(id); CutShort.remove(id) }
+        report(RecordingDiary.endKind, "length=\(Int(elapsed))s lines=\(lines.count) \(snapshot())")
         removeThermalObserver()
         heatNote = nil
         phase = .done

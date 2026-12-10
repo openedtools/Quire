@@ -3,6 +3,7 @@
 // the vault, and the retention sweep deletes audio that is due. Recordings and imports in progress
 // are never touched, and runs and edits happen one at a time.
 
+import AVFoundation
 import BackgroundTasks
 import Foundation
 import Observation
@@ -34,6 +35,16 @@ enum InProgress {
     static func add(_ id: String) { ids.withLock { _ = $0.insert(id) } }
     static func remove(_ id: String) { ids.withLock { _ = $0.remove(id) } }
     static func contains(_ id: String) -> Bool { ids.withLock { $0.contains(id) } }
+}
+
+/// Recordings begun and not yet finished, kept across launches. After the app is ended in the
+/// middle of one, the next launch finds its ID here and takes the meeting's length from the saved
+/// audio (Phase W, W8). Cleared when the recording ends in the app's own way.
+enum CutShort {
+    static let key = "recordingsNotFinished"
+    static var ids: Set<String> { Set(UserDefaults.standard.stringArray(forKey: key) ?? []) }
+    static func add(_ id: String) { UserDefaults.standard.set(Array(ids.union([id])), forKey: key) }
+    static func remove(_ id: String) { UserDefaults.standard.set(Array(ids.subtracting([id])), forKey: key) }
 }
 
 /// The vault folder chosen for a recording, kept until it has moved in (PI14).
@@ -97,11 +108,18 @@ private func moveProblem(_ error: Error) -> String? {
     }
 }
 
+/// How long the saved audio of a recording is, or nil when there is none to read
+func savedAudioSeconds(of id: String, in folder: URL) -> Double? {
+    let url = folder.appendingPathComponent("\(id).\(RecordingAudio.fileExtension)")
+    guard let file = try? AVAudioFile(forReading: url), file.fileFormat.sampleRate > 0 else { return nil }
+    return Double(file.length) / file.fileFormat.sampleRate
+}
+
 /// The file work, away from the main thread. `vaultChosen` is true whenever a vault folder is
 /// set, even if `vaultRoot` cannot be reached right now, so Off audio waits for it.
 func housekeep(
     local: URL, vaultRoot: URL?, vaultChosen: Bool, now: Date, latestSeen: Date?, confirmed: Set<String>, deviceID: String,
-    basesFile: URL = baseStoreURL(), folders: PendingFolders = PendingFolders()
+    basesFile: URL = baseStoreURL(), folders: PendingFolders = PendingFolders(), cutShort: Set<String> = []
 ) -> HousekeepingResult {
     var result = HousekeepingResult()
     func localNotes() -> [Note] {
@@ -111,7 +129,11 @@ func housekeep(
     // A recording the app was ended in the middle of gets its deadline now (F-RET-2), but never
     // from a clock that went back
     if !clockWentBack(now: now, latestSeen: latestSeen) {
-        for var note in localNotes() where !isFinalized(note) {
+        for var note in localNotes() where !isFinalized(note) || cutShort.contains(note.id) {
+            // The app was ended in the middle of this recording: its length is what was saved
+            if let seconds = savedAudioSeconds(of: note.id, in: local) {
+                extendToAudio(&note, audioSeconds: seconds, now: now, deviceID: deviceID)
+            }
             finalizeRecovered(&note, now: now, deviceID: deviceID)
             try? Data(renderNote(note).utf8).write(to: local.appendingPathComponent("\(note.id).md"), options: .atomic)
         }
@@ -218,9 +240,12 @@ final class Housekeeper {
         let root = vault.rootURL
         let chosen = vault.isChosen
         let device = phoneDeviceID()
+        let unfinished = CutShort.ids.filter { !InProgress.contains($0) }
         let result = await Task.detached {
-            housekeep(local: local, vaultRoot: root, vaultChosen: chosen, now: now, latestSeen: latest, confirmed: confirmed, deviceID: device)
+            housekeep(local: local, vaultRoot: root, vaultChosen: chosen, now: now, latestSeen: latest, confirmed: confirmed, deviceID: device, cutShort: unfinished)
         }.value
+        // Looked at once; the next launch has nothing left to look at
+        for id in unfinished where !InProgress.contains(id) { CutShort.remove(id) }
         defaults.set(max(stored, now.timeIntervalSince1970), forKey: latestClockKey)
         heldBack = result.report.heldBack
         phoneIDs = result.phoneIDs
